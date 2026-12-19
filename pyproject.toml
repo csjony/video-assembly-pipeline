@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video-assembly-pipeline"
+version = "0.1.0"
+description = "Builds videos from a JSON storyboard with FFmpeg: clips, images, title cards, voice-over, music ducking and subtitles."
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.9", "typer>=0.15"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+
+[project.scripts]
+assemble = "video_assembly.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+markers = ["ffmpeg: renders real video with FFmpeg"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101", "S603"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests call ffmpeg from PATH on purpose.
+"tests/*" = ["S607"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
