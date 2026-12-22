@@ -4,6 +4,8 @@ Builds a finished video from a JSON storyboard with **FFmpeg**: video clips, sti
 
 > Portfolio project, built with AI-assisted engineering.
 
+**[Watch a video it rendered](https://csjony.github.io/video-assembly-pipeline/)**: CI makes the source media with FFmpeg and espeak-ng (`demo/make_media.sh`), renders `demo/storyboard.json`, and publishes the video with the exact FFmpeg command it ran.
+
 ## What it shows
 
 - **One filter graph.** The storyboard becomes a single `filter_complex`: every scene is scaled and padded to the output size, given a steady frame rate and concatenated; audio is placed with `adelay`, mixed with `amix`, and the music is ducked with `sidechaincompress` keyed by the voice track. One encode, no intermediate files.

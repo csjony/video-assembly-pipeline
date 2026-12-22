@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>video-assembly-pipeline: finished videos from a JSON storyboard</title>
+<meta name="description" content="A Python tool that turns a JSON storyboard into a finished video with FFmpeg: clips, stills with zoom, titles, voice-over, ducked music, subtitles and loudness normalisation in one run.">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./">video-assembly-pipeline <small>FFmpeg, from a storyboard</small></a>
+  <nav><a href="https://github.com/csjony/video-assembly-pipeline">Source on GitHub</a></nav>
+</div></header>
+<main class="wrap">
+  <section class="hero">
+    <h1>A storyboard in, a finished video out.</h1>
+    <p>A Python tool that turns a JSON storyboard into a finished video in a single FFmpeg run: clips trimmed and padded to size, stills with a slow zoom, title cards, voice-over, background music that dips under the voice, subtitles, and loudness normalised to broadcast level.</p>
+    <div class="chips"><span class="chip">Python 3.12</span><span class="chip">FFmpeg filter graphs</span><span class="chip">pydantic</span><span class="chip">EBU R128 loudness</span><span class="chip">libass subtitles</span><span class="chip">pytest with real renders</span><span class="chip">mypy strict</span></div>
+  </section>
+  <section>
+    <h2>The video CI rendered</h2>
+    <p class="muted">CI makes the source media itself (a test pattern, a still image, synthesised music and voice-overs), then renders this from the storyboard below. Turn the sound on to hear the music dip under the voice.</p>
+    <video src="demo.mp4" controls playsinline preload="metadata" poster="poster.jpg"></video>
+  </section>
+  <section class="grid two" style="margin-top:22px">
+    <div><h3>The storyboard</h3><pre class="term" id="storyboard">Loading…</pre></div>
+    <div><h3>The one FFmpeg command it became</h3><pre class="term" id="command">Loading…</pre></div>
+  </section>
+</main>
+<footer class="wrap">video-assembly-pipeline is a portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering.</footer>
+<script>
+  fetch('storyboard.json').then((r) => r.text()).then((t) => { document.getElementById('storyboard').textContent = t; });
+  fetch('command.txt').then((r) => r.text()).then((t) => { document.getElementById('command').textContent = t; });
+</script>
+</body>
+</html>

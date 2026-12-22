@@ -1,0 +1,20 @@
+{
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "burn_subtitles": true,
+  "loudness": -16,
+  "music": { "path": "media/music.mp3", "volume": 0.3, "duck": true },
+  "scenes": [
+    { "type": "title", "text": "Built from a JSON storyboard", "duration": 2.5 },
+    {
+      "type": "clip", "path": "media/footage.mp4", "start": 2, "end": 7,
+      "voiceover": "media/vo-01.wav", "subtitle": "Every scene is scaled, padded and joined in one FFmpeg run."
+    },
+    {
+      "type": "image", "path": "media/still.png", "duration": 4, "zoom": 1.2,
+      "voiceover": "media/vo-02.wav", "subtitle": "The music dips under the voice, and the mix is normalised for loudness."
+    },
+    { "type": "title", "text": "video-assembly-pipeline", "duration": 2, "background": "#1f3b2d" }
+  ]
+}
