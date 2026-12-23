@@ -1,10 +1,46 @@
-# video-assembly-pipeline
+<div align="center">
 
-Builds a finished video from a JSON storyboard with **FFmpeg**: video clips, still images with a slow zoom, title cards, transitions, lower-third captions, voice-over, background music that dips under the voice, subtitles, chapter markers and loudness normalisation, in one FFmpeg run. The same storyboard renders as a vertical cut for Shorts and Reels.
+# Video assembly pipeline
 
-> Portfolio project, built with AI-assisted engineering.
+**A JSON storyboard in, a finished video out: clips, stills, transitions, captions, voice-over with ducked music, subtitles, chapters and broadcast loudness, in one FFmpeg run.**
 
-**[Watch what it rendered](https://csjony.github.io/video-assembly-pipeline/)**: CI makes the source media with FFmpeg and espeak-ng (`demo/make_media.sh`), renders `demo/storyboard.json` in 16:9 and as a vertical cut, measures the loudness, and publishes both videos with a timeline drawn from the tool's report, the chapters and the exact FFmpeg command it ran.
+<p><a href="https://csjony.github.io/video-assembly-pipeline/"><img alt="Watch what CI rendered" src="https://img.shields.io/badge/Watch%20what%20CI%20rendered-with%20its%20timeline-1e293b?style=for-the-badge"></a></p>
+
+<p><a href="https://github.com/csjony/video-assembly-pipeline/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/csjony/video-assembly-pipeline/actions/workflows/ci.yml/badge.svg"></a>
+<a href="https://github.com/csjony/video-assembly-pipeline/actions/workflows/pages.yml"><img alt="Demo site build" src="https://github.com/csjony/video-assembly-pipeline/actions/workflows/pages.yml/badge.svg"></a><br>
+<img alt="Python 3.12" src="https://img.shields.io/badge/Python%203.12-3776AB?style=flat-square&logo=python&logoColor=white">
+<img alt="FFmpeg" src="https://img.shields.io/badge/FFmpeg-007808?style=flat-square&logo=ffmpeg&logoColor=white">
+<img alt="pydantic" src="https://img.shields.io/badge/pydantic-E92063?style=flat-square&logo=pydantic&logoColor=white">
+<img alt="pytest" src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white">
+<img alt="mypy strict" src="https://img.shields.io/badge/mypy%20strict-2A6DB2?style=flat-square">
+<img alt="license MIT" src="https://img.shields.io/badge/license%20MIT-64748b?style=flat-square"></p>
+
+</div>
+
+> Portfolio project, built with AI-assisted engineering. I designed it, reviewed every file and can walk through any part of it.
+
+![The video CI rendered from the sample storyboard, and the same storyboard as a vertical cut](docs/walkthrough.gif)
+
+Above: what CI rendered on the last push, wide and vertical from the same storyboard. CI makes its own source media, renders the storyboard twice and measures the result; the demo page plays it with the tool's own timeline report.
+
+## For reviewers
+
+**What it shows, in 30 seconds**
+
+- FFmpeg filter graphs built in code: fitting every scene to one shape, xfade transitions, lower thirds, burned-in subtitles and chapter metadata.
+- Audio done properly: music ducked under the voice with a sidechain compressor and loudness normalised to a target with EBU R128.
+- A validated input format (pydantic) and a timeline that's computed before anything renders.
+- Tests that render real videos and measure them, and mypy in strict mode.
+
+**Code worth reading**
+
+| File | Why |
+| --- | --- |
+| [`src/video_assembly/ffmpeg.py`](src/video_assembly/ffmpeg.py#L169) | Building the filter graph: joins, transitions, captions, mixing |
+| [`src/video_assembly/timeline.py`](src/video_assembly/timeline.py) | Scene timings with overlapping transitions, and chapters |
+| [`src/video_assembly/storyboard.py`](src/video_assembly/storyboard.py) | The storyboard format and its validation |
+| [`src/video_assembly/measure.py`](src/video_assembly/measure.py) | Reading loudness and true peak from FFmpeg's meter |
+| [`tests/test_render.py`](tests/test_render.py) | Tests that render and measure real output |
 
 ## What it shows
 
