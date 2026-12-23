@@ -4,17 +4,51 @@
   "fps": 30,
   "burn_subtitles": false,
   "loudness": -16,
-  "music": { "path": "media/music.mp3", "volume": 0.25, "duck": true },
+  "music": {
+    "path": "media/music.mp3",
+    "volume": 0.25,
+    "duck": true
+  },
   "scenes": [
-    { "type": "title", "text": "Three tips for a tidy garden shed", "duration": 3 },
     {
-      "type": "clip", "path": "media/shed-walkthrough.mp4", "start": 4, "end": 12,
-      "voiceover": "media/vo-01.wav", "subtitle": "Start by clearing everything out."
+      "type": "title",
+      "text": "Three tips for a tidy garden shed",
+      "duration": 3,
+      "chapter": "Intro"
     },
     {
-      "type": "image", "path": "media/pegboard.jpg", "duration": 5, "zoom": 1.15,
-      "voiceover": "media/vo-02.wav", "subtitle": "A pegboard keeps hand tools where you can see them."
+      "type": "clip",
+      "path": "media/shed-walkthrough.mp4",
+      "start": 4,
+      "end": 12,
+      "voiceover": "media/vo-01.wav",
+      "subtitle": "Start by clearing everything out.",
+      "chapter": "Clear it out",
+      "lower_third": "Tip 1: start empty"
     },
-    { "type": "title", "text": "Thanks for watching", "duration": 2.5, "background": "#1f3b2d" }
-  ]
+    {
+      "type": "image",
+      "path": "media/pegboard.jpg",
+      "duration": 5,
+      "zoom": 1.15,
+      "voiceover": "media/vo-02.wav",
+      "subtitle": "A pegboard keeps hand tools where you can see them.",
+      "chapter": "Hang it up",
+      "lower_third": "Tip 2: a pegboard",
+      "transition": {
+        "type": "wipeleft",
+        "duration": 0.6
+      }
+    },
+    {
+      "type": "title",
+      "text": "Thanks for watching",
+      "duration": 2.5,
+      "background": "#1f3b2d"
+    }
+  ],
+  "transition": {
+    "type": "fade",
+    "duration": 0.5
+  }
 }

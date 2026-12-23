@@ -10,11 +10,36 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
+# A few of FFmpeg's xfade transitions that suit explainer and social videos.
+TransitionType = Literal[
+    "fade",
+    "fadeblack",
+    "dissolve",
+    "wipeleft",
+    "wiperight",
+    "slideleft",
+    "slideup",
+    "circleopen",
+    "smoothleft",
+]
+
+
+class Transition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: TransitionType = "fade"
+    duration: float = Field(default=0.5, gt=0, le=3)
+
 
 class _Scene(BaseModel):
     model_config = ConfigDict(extra="forbid")
     voiceover: Path | None = None
     subtitle: str | None = Field(default=None, max_length=300)
+    # A name or caption shown low on the left while the scene plays.
+    lower_third: str | None = Field(default=None, max_length=80)
+    # Starts a chapter: a marker in the file, and a line in the YouTube chapter list.
+    chapter: str | None = Field(default=None, max_length=80)
+    # How this scene comes in; overrides the storyboard's default. None means a straight cut.
+    transition: Transition | None = None
 
 
 class ClipScene(_Scene):
@@ -66,6 +91,10 @@ class Storyboard(BaseModel):
     scenes: list[Scene] = Field(min_length=1, max_length=500)
     music: Music | None = None
     burn_subtitles: bool = False
+    # Pictures of another shape: pad with bars, crop to fill, or fill with a blurred copy.
+    fit: Literal["pad", "crop", "blur"] = "pad"
+    # The transition between scenes that don't set their own.
+    transition: Transition | None = None
     # Target loudness for the final mix, in LUFS (-16 suits online video, -14 YouTube-ish).
     loudness: float = Field(default=-16, ge=-30, le=-9)
 

@@ -26,14 +26,16 @@ jobs:
         run: |
           sh demo/make_media.sh demo/media
           mkdir -p site
-          assemble demo/storyboard.json -o site/demo.mp4
-          assemble demo/storyboard.json -o demo.mp4 --dry-run > site/command.txt
-          ffmpeg -hide_banner -loglevel error -y -ss 5 -i site/demo.mp4 -frames:v 1 -vf scale=1280:-1 site/poster.jpg
-          ffprobe -v error -show_entries format=duration -of csv=p=0 site/demo.mp4
+          assemble demo/storyboard.json -o site/demo.mp4 --chapters site/chapters.txt --report site/report.json
+          assemble demo/storyboard.json -o site/vertical.mp4 --size 720x1280 --fit blur
+          assemble demo/storyboard.json -o demo.mp4 --dry-run | sed "s#$PWD/##g" > site/command.txt
+          ffmpeg -hide_banner -loglevel error -y -ss 4 -i site/demo.mp4 -frames:v 1 -vf scale=1280:-1 site/poster.jpg
+          ffprobe -v error -show_chapters -of compact site/demo.mp4
+          python -c "import json; r = json.load(open('site/report.json')); assert abs(r['loudness']['integrated'] - r['target_loudness']) <= 1, r['loudness']"
       - name: Publish to GitHub Pages
         if: github.ref == 'refs/heads/main'
         run: |
-          cp demo/index.html demo/demo.css demo/storyboard.json site/
+          cp demo/index.html demo/app.js demo/demo.css demo/storyboard.json site/
           cd site
           touch .nojekyll
           git init -q -b gh-pages

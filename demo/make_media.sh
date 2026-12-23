@@ -7,6 +7,8 @@ mkdir -p "$out"
 q="-hide_banner -loglevel error -y"
 # A moving test pattern as "footage", 12 seconds.
 ffmpeg $q -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=12" -c:v libx264 -pix_fmt yuv420p "$out/footage.mp4"
+# A second clip: Conway's game of life in two colours, 8 seconds, 4:3 so the fit shows.
+ffmpeg $q -f lavfi -i "life=s=320x240:mold=10:r=30:ratio=0.12:death_color=#1f3b2d:life_color=#e8b04a,scale=960:720:flags=neighbor" -t 8 -c:v libx264 -pix_fmt yuv420p "$out/cells.mp4"
 # A still image: a soft gradient with a grid, to show the slow zoom.
 ffmpeg $q -f lavfi -i "gradients=size=1600x900:c0=0x1f3b2d:c1=0xe8b04a:x0=0:y0=0:x1=1600:y1=900:duration=1,drawgrid=w=100:h=100:t=2:c=white@0.25" -frames:v 1 "$out/still.png"
 # Background music: two soft chords that alternate, 30 seconds.
@@ -16,4 +18,5 @@ say() { # text file
   else ffmpeg $q -f lavfi -i "sine=frequency=440:duration=3" "$2"; fi
 }
 say "Every scene is scaled, padded and joined in one FFmpeg run." "$out/vo-01.wav"
-say "The music dips under the voice, and the mix is normalised for loudness." "$out/vo-02.wav"
+say "Stills get a slow zoom, so they never look frozen." "$out/vo-02.wav"
+say "The music dips under the voice, and the mix is normalised for loudness." "$out/vo-03.wav"

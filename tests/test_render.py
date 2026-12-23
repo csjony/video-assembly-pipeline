@@ -89,3 +89,50 @@ def test_missing_media_is_reported(media: Path, tmp_path: Path):
     result = CliRunner().invoke(app, [str(f)])
     assert result.exit_code == 2
     assert "nope.png" in result.output
+
+
+def test_vertical_cut_with_transitions_chapters_and_report(media: Path, tmp_path: Path):
+    board = story(
+        media,
+        transition={"type": "fade", "duration": 0.5},
+        fit="blur",
+        burn_subtitles=True,
+    )
+    data = json.loads(board.read_text())
+    data["scenes"][0]["chapter"] = "Start"
+    data["scenes"][1]["lower_third"] = "A clip: with 'quotes'"
+    data["scenes"][2]["chapter"] = "Photo"
+    data["scenes"][2]["transition"] = {"type": "wipeleft", "duration": 0.6}
+    board.write_text(json.dumps(data))
+    out, chapters, report = tmp_path / "v.mp4", tmp_path / "ch.txt", tmp_path / "r.json"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            str(board),
+            "-o",
+            str(out),
+            "--size",
+            "180x320",
+            "--chapters",
+            str(chapters),
+            "--report",
+            str(report),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+    # 6.3 s of scenes, less the two overlaps (0.5 capped title fade, 0.6 wipe).
+    assert duration(out) == pytest.approx(6.3 - 0.5 - 0.6, abs=0.15)
+    video = next(s for s in streams(out) if s["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (180, 320)
+    assert chapters.read_text().splitlines()[0] == "0:00 Start"
+    r = json.loads(report.read_text())
+    assert [s["start"] for s in r["scenes"]] == [0, 1.0, 2.4]
+    assert r["loudness"]["integrated"] == pytest.approx(-16, abs=1.5)
+    assert len(r["loudness"]["momentary"]) > 20
+
+
+def test_bad_size_is_refused(media: Path):
+    assert CliRunner().invoke(app, [str(story(media)), "--size", "big", "--dry-run"]).exit_code == 2
+    assert CliRunner().invoke(app, [str(story(media)), "--size", "181x320", "--dry-run"]).exit_code == 2
