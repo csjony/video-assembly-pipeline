@@ -1,0 +1,31 @@
+{
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "burn_subtitles": true,
+  "loudness": -16,
+  "transition": { "type": "fade", "duration": 0.6 },
+  "music": { "path": "media/music.mp3", "volume": 0.3, "duck": true },
+  "scenes": [
+    { "type": "title", "text": "From a JSON storyboard to a finished video", "duration": 2.5, "chapter": "Intro" },
+    {
+      "type": "clip", "path": "media/footage.mp4", "start": 2, "end": 7, "chapter": "Clips",
+      "voiceover": "media/vo-01.wav", "subtitle": "Every scene is scaled, padded and joined in one FFmpeg run.",
+      "lower_third": "A clip, trimmed to five seconds"
+    },
+    {
+      "type": "image", "path": "media/still.png", "duration": 4, "zoom": 1.2, "chapter": "Stills",
+      "voiceover": "media/vo-02.wav", "subtitle": "Stills get a slow zoom, so they never look frozen.",
+      "lower_third": "A still image, slowly zooming", "transition": { "type": "wipeleft", "duration": 0.8 }
+    },
+    {
+      "type": "clip", "path": "media/cells.mp4", "start": 0, "end": 5, "chapter": "Sound",
+      "voiceover": "media/vo-03.wav", "subtitle": "The music dips under the voice, and the mix is normalised for loudness.",
+      "transition": { "type": "slideup", "duration": 0.7 }
+    },
+    {
+      "type": "title", "text": "video-assembly-pipeline", "duration": 2.5, "background": "#1f3b2d", "chapter": "Credits",
+      "transition": { "type": "fadeblack", "duration": 0.8 }
+    }
+  ]
+}

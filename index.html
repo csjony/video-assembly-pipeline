@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>video-assembly-pipeline: a JSON storyboard in, a finished video out</title>
+<meta name="description" content="A Python tool that turns a JSON storyboard into a finished video with one FFmpeg run: transitions, lower thirds, voice-over, ducked music, subtitles, chapters, a vertical cut and broadcast loudness.">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./">video-assembly-pipeline <small>FFmpeg, from a storyboard</small></a>
+  <nav><a href="#watch">Watch</a><a href="#how">How it was built</a><a href="https://github.com/csjony/video-assembly-pipeline">Source on GitHub</a></nav>
+</div></header>
+<main class="wrap">
+  <section class="hero">
+    <h1>A storyboard in, a finished video out.</h1>
+    <p>A Python tool that turns a JSON storyboard into a finished video in a single FFmpeg run: clips trimmed and fitted, stills with a slow zoom, title cards, transitions, lower-third captions, voice-over, background music that dips under the voice, subtitles, chapter markers, and loudness normalised to broadcast level. The same storyboard renders as a vertical cut for Shorts and Reels.</p>
+    <div class="chips"><span class="chip">Python 3.12</span><span class="chip">FFmpeg filter graphs</span><span class="chip">xfade transitions</span><span class="chip">pydantic</span><span class="chip">EBU R128 loudness</span><span class="chip">libass subtitles</span><span class="chip">pytest with real renders</span><span class="chip">mypy strict</span></div>
+  </section>
+
+  <section id="watch" class="panel">
+    <h2>What CI rendered</h2>
+    <p class="muted small">CI makes the source media itself (a test pattern, a cellular automaton, a still, synthesised music and voice-overs), renders the storyboard below twice, and measures the result. Turn the sound on to hear the music dip under the voice. The timeline under the video is the tool's own report, and follows the playhead; click it to jump.</p>
+    <div class="players">
+      <figure style="margin:0"><video id="main" src="demo.mp4" controls playsinline preload="metadata" poster="poster.jpg"></video></figure>
+      <figure class="vertical" style="margin:0"><video id="vertical" src="vertical.mp4" controls playsinline preload="metadata" muted></video>
+        <figcaption>The same storyboard with <code>--size 720x1280 --fit blur</code>: each picture whole, over a blurred copy that fills the frame.</figcaption></figure>
+    </div>
+    <div class="timeline"><svg id="timeline" role="img" aria-label="The video's timeline: scenes, voice-overs, subtitles and loudness"></svg>
+      <div class="legend" id="legend"></div></div>
+    <div class="chapters" id="chapters"></div>
+  </section>
+
+  <section id="how" class="grid two">
+    <div class="panel">
+      <h2>Measured, not assumed</h2>
+      <div class="stats" id="stats"></div>
+      <p class="muted small" style="margin-top:12px">FFmpeg's EBU R128 meter read the finished file. The target is the storyboard's <code>loudness</code>; loudness normalisation brings the whole mix there, and the true peak stays under the -1.5 dBFS ceiling.</p>
+      <h3 style="margin-top:16px">Chapters for the YouTube description</h3>
+      <pre class="term" id="yt"></pre>
+    </div>
+    <div class="panel">
+      <div class="tabs" id="tabs"><button class="on" data-t="storyboard">The storyboard</button><button data-t="command">The FFmpeg command</button></div>
+      <pre class="term" id="code">Loading…</pre>
+      <p class="muted small" id="code-note" style="margin-top:8px"></p>
+    </div>
+  </section>
+</main>
+<footer class="wrap">video-assembly-pipeline is a portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
