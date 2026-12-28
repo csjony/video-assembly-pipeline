@@ -5,8 +5,8 @@ set -e
 out=${1:-demo/media}
 mkdir -p "$out"
 q="-hide_banner -loglevel error -y"
-# A moving test pattern as "footage", 12 seconds.
-ffmpeg $q -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=12" -c:v libx264 -pix_fmt yuv420p "$out/footage.mp4"
+# Moving light over a dark grid as "footage", 12 seconds, in the demo's colours.
+ffmpeg $q -f lavfi -i "gradients=s=1280x720:r=30:d=12:c0=0x0f2a22:c1=0x2f6f5e:c2=0xe8b04a:c3=0x1e3a5f:n=4:speed=0.02,drawgrid=w=80:h=80:t=1:c=white@0.08" -c:v libx264 -pix_fmt yuv420p "$out/footage.mp4"
 # A second clip: Conway's game of life in two colours, 8 seconds, 4:3 so the fit shows.
 ffmpeg $q -f lavfi -i "life=s=320x240:mold=10:r=30:ratio=0.12:death_color=#1f3b2d:life_color=#e8b04a,scale=960:720:flags=neighbor" -t 8 -c:v libx264 -pix_fmt yuv420p "$out/cells.mp4"
 # A still image: a soft gradient with a grid, to show the slow zoom.
