@@ -17,7 +17,7 @@
 
 </div>
 
-> Portfolio project, built with AI-assisted engineering. I designed it, reviewed every file and can walk through any part of it.
+> Portfolio project, built with AI-assisted engineering..
 
 ![The video CI rendered from the sample storyboard, and the same storyboard as a vertical cut](docs/walkthrough.gif)
 
