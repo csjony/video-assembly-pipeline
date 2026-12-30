@@ -4,27 +4,35 @@
   "fps": 30,
   "burn_subtitles": true,
   "loudness": -16,
-  "transition": { "type": "fade", "duration": 0.6 },
-  "music": { "path": "media/music.mp3", "volume": 0.3, "duck": true },
+  "transition": { "type": "fade", "duration": 0.8 },
+  "music": { "path": "media/music.mp3", "volume": 0.32, "duck": true },
   "scenes": [
-    { "type": "title", "text": "From a JSON storyboard to a finished video", "duration": 2.5, "chapter": "Intro" },
     {
-      "type": "clip", "path": "media/footage.mp4", "start": 2, "end": 7, "chapter": "Clips",
-      "voiceover": "media/vo-01.wav", "subtitle": "Every scene is scaled, padded and joined in one FFmpeg run.",
-      "lower_third": "A clip, trimmed to five seconds"
+      "type": "title", "text": "How a lighthouse talks to ships", "duration": 3,
+      "background": "#0b1230", "color": "#ffe9a6", "chapter": "The beam"
     },
     {
-      "type": "image", "path": "media/still.png", "duration": 4, "zoom": 1.2, "chapter": "Stills",
-      "voiceover": "media/vo-02.wav", "subtitle": "Stills get a slow zoom, so they never look frozen.",
-      "lower_third": "A still image, slowly zooming", "transition": { "type": "wipeleft", "duration": 0.8 }
+      "type": "clip", "path": "media/beam.mp4", "end": 9,
+      "voiceover": "media/vo-01.wav",
+      "subtitle": "At night, a lighthouse sends out one bright beam that turns slowly, so every ship around it gets a flash."
     },
     {
-      "type": "clip", "path": "media/cells.mp4", "start": 0, "end": 5, "chapter": "Sound",
-      "voiceover": "media/vo-03.wav", "subtitle": "The music dips under the voice, and the mix is normalised for loudness.",
-      "transition": { "type": "slideup", "duration": 0.7 }
+      "type": "image", "path": "media/lens.png", "duration": 10.8, "zoom": 1.12, "chapter": "The lens",
+      "voiceover": "media/vo-02.wav",
+      "subtitle": "The lamp itself is small. Rings of glass around it bend its light into a flat beam that can be seen many miles away.",
+      "lower_third": "The Fresnel lens, 1823",
+      "transition": { "type": "circleopen", "duration": 0.9 }
     },
     {
-      "type": "title", "text": "video-assembly-pipeline", "duration": 2.5, "background": "#1f3b2d", "chapter": "Credits",
+      "type": "clip", "path": "media/rhythm.mp4", "end": 10, "chapter": "The rhythm",
+      "voiceover": "media/vo-03.wav",
+      "subtitle": "Each lighthouse has its own rhythm. This one flashes twice, then waits. Count the flashes, and you know which light it is.",
+      "lower_third": "Two flashes every 5 seconds",
+      "transition": { "type": "slideup", "duration": 0.8 }
+    },
+    {
+      "type": "title", "text": "Good night, and safe sailing", "duration": 3,
+      "background": "#0b1230", "color": "#ffe9a6",
       "transition": { "type": "fadeblack", "duration": 0.8 }
     }
   ]

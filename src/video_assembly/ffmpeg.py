@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import math
+import re
+import struct
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +35,12 @@ def title_layout(text: str, width: int, height: int) -> tuple[int, list[str]]:
         per_line = max(8, int(width * 0.86 / (CHAR_WIDTH * size)))
         lines = textwrap.wrap(text, per_line, break_long_words=True) or [text]
         if len(lines) <= 3 or size <= 24:
+            # Break the lines evenly, rather than leave one word alone on the last.
+            for shorter in range(per_line - 1, max(map(len, text.split()), default=0), -1):
+                even = textwrap.wrap(text, shorter)
+                if len(even) > len(lines):
+                    break
+                lines = even
             return size, lines
         size = int(size * 0.9)
 
@@ -38,7 +48,51 @@ def title_layout(text: str, width: int, height: int) -> tuple[int, list[str]]:
 def subtitle_size(width: int, height: int) -> int:
     """libass sizes text against a 288-pixel-high canvas, so a tall frame needs a smaller size."""
     ratio = (width / height) / (16 / 9)
-    return max(10, round(22 * min(1.0, ratio) ** 0.5))
+    return max(10, round(22 * math.sqrt(min(1.0, ratio))))
+
+
+def font_family(path: Path) -> str | None:
+    """The family name in a TrueType or OpenType file, which is how libass picks a font."""
+    data = path.read_bytes()
+    for i in range(struct.unpack(">H", data[4:6])[0]):
+        tag, _, start, _ = struct.unpack(">4sIII", data[12 + 16 * i : 28 + 16 * i])
+        if tag != b"name":
+            continue
+        count, strings = struct.unpack(">HH", data[start + 2 : start + 6])
+        for n in range(count):
+            record = start + 6 + 12 * n
+            platform, _, _, name_id, length, offset = struct.unpack(">6H", data[record : record + 12])
+            if name_id == 1:
+                raw = data[start + strings + offset : start + strings + offset + length]
+                return raw.decode("latin-1" if platform == 1 else "utf-16-be")
+    return None
+
+
+@dataclass(frozen=True)
+class MixStats:
+    """What a first listen to the mix found, for the second loudnorm pass."""
+
+    integrated: float
+    true_peak: float
+    range: float
+    threshold: float
+    offset: float
+
+
+def parse_mix_stats(log: str) -> MixStats | None:
+    """Reads loudnorm's JSON from FFmpeg's log. None for a silent mix, which can't be measured."""
+    found = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", log)
+    if not found:
+        raise ValueError("no loudnorm measurement in the FFmpeg output")
+    raw = json.loads(found[-1])
+    keys = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+    values = [float(raw[k]) for k in keys]
+    return None if any(abs(v) == float("inf") for v in values) else MixStats(*values)
+
+
+# Peak ceiling for the mix, in dBTP. AAC adds a little back, so it sits below the -1 dBTP that
+# video sites and EBU R128 ask for.
+TRUE_PEAK = -2.0
 
 
 @dataclass
@@ -46,6 +100,7 @@ class Command:
     argv: list[str]
     total: float
     files: dict[Path, str] = field(default_factory=dict)  # helper files to write first
+    listen: list[str] = field(default_factory=list)  # measures the mix, for the second pass
 
     def write_files(self) -> None:
         for path, content in self.files.items():
@@ -59,11 +114,15 @@ def build(
     workdir: Path,
     font: Path = DEFAULT_FONT,
     ffmpeg: str = "ffmpeg",
+    mix: MixStats | None = None,
 ) -> Command:
+    """The render command. With `mix` (what running `listen` measured) the loudness is set in one
+    even step to the target; without it, loudnorm has to guess as it goes and lands less exactly."""
     W, H, fps = board.width, board.height, board.fps
     video_length = total(slots)
     inputs: list[str] = []
     graph: list[str] = []
+    sound: list[str] = []  # the audio half of the graph, which the first pass runs alone
     files: dict[Path, str] = {}
     n_inputs = 0
 
@@ -112,7 +171,7 @@ def build(
                 f"trim=duration={d:.3f},setpts=PTS-STARTPTS,{same}[s{i}]"
             )
             if s.keep_audio:
-                graph.append(
+                sound.append(
                     f"[{idx}:a]atrim=duration={d:.3f},asetpts=PTS-STARTPTS,"
                     f"adelay={int(slot.start * 1000)}:all=1[ca{i}]"
                 )
@@ -160,7 +219,7 @@ def build(
 
         if s.voiceover:
             idx = add_input("-i", str(s.voiceover))
-            graph.append(
+            sound.append(
                 f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,"
                 f"adelay={int(slot.start * 1000)}:all=1[vo{i}]"
             )
@@ -187,40 +246,54 @@ def build(
     if subs:
         files[subs_file] = subs
         if board.burn_subtitles:
+            family = font_family(font) if font != DEFAULT_FONT else None
             graph.append(
                 f"[vcat]subtitles=filename='{escape_filter_value(str(subs_file))}'"
-                f":force_style='Fontsize={subtitle_size(W, H)},Outline=2'[vsub]"
+                + (f":fontsdir='{escape_filter_value(str(font.parent))}'" if family else "")
+                + f":force_style='{f'FontName={family},' if family else ''}Fontsize={subtitle_size(W, H)}"
+                f",Outline=1.2,Shadow=0'[vsub]"
             )
             video_out = "[vsub]"
 
     # Voice track: every voice-over and kept clip sound, at their scene's start time.
     if voice_labels:
-        graph.append(
+        sound.append(
             f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:normalize=0:duration=longest,"
             f"apad=whole_dur={video_length:.3f}[voice]"
         )
     else:
         idx = add_input("-f", "lavfi", "-t", f"{video_length:.3f}", "-i", "anullsrc=r=48000:cl=stereo")
-        graph.append(f"[{idx}:a]anull[voice]")
+        sound.append(f"[{idx}:a]anull[voice]")
 
     if board.music:
         idx = add_input("-stream_loop", "-1", "-i", str(board.music.path))
-        graph.append(
+        sound.append(
             f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={video_length:.3f},"
             f"volume={board.music.volume}[music]"
         )
         if board.music.duck and voice_labels:
-            graph.append("[voice]asplit=2[voice_mix][voice_key]")
-            graph.append(
+            sound.append("[voice]asplit=2[voice_mix][voice_key]")
+            sound.append(
                 "[music][voice_key]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=500[ducked]"
             )
-            graph.append("[voice_mix][ducked]amix=inputs=2:normalize=0:duration=first[mixed]")
+            sound.append("[voice_mix][ducked]amix=inputs=2:normalize=0:duration=first[mixed]")
         else:
-            graph.append("[voice][music]amix=inputs=2:normalize=0:duration=first[mixed]")
+            sound.append("[voice][music]amix=inputs=2:normalize=0:duration=first[mixed]")
         mixed = "[mixed]"
     else:
         mixed = "[voice]"
-    graph.append(f"{mixed}loudnorm=I={board.loudness}:TP=-1.5:LRA=11,aresample=48000[aout]")
+    target = f"loudnorm=I={board.loudness}:TP={TRUE_PEAK}:LRA=11"
+    listen = [
+        ffmpeg, "-hide_banner", "-nostats", *inputs,
+        "-filter_complex", ";".join([*sound, f"{mixed}{target}:print_format=json[heard]"]),
+        "-map", "[heard]", "-t", f"{video_length:.3f}", "-f", "null", "-",
+    ]  # fmt: skip
+    if mix:
+        target += (
+            f":measured_I={mix.integrated}:measured_TP={mix.true_peak}:measured_LRA={mix.range}"
+            f":measured_thresh={mix.threshold}:offset={mix.offset}:linear=true"
+        )
+    sound.append(f"{mixed}{target},aresample=48000[aout]")
 
     maps = ["-map", video_out, "-map", "[aout]"]
     if any(slot.scene.chapter for slot in slots):
@@ -236,11 +309,11 @@ def build(
 
     argv = [
         ffmpeg, "-hide_banner", "-y", *inputs,
-        "-filter_complex", ";".join(graph),
+        "-filter_complex", ";".join([*graph, *sound]),
         *maps,
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
         "-c:a", "aac", "-b:a", "192k", *sub_args,
         "-t", f"{video_length:.3f}", "-movflags", "+faststart",
         str(output),
     ]  # fmt: skip
-    return Command(argv=argv, total=video_length, files=files)
+    return Command(argv=argv, total=video_length, files=files, listen=listen)

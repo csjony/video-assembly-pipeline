@@ -74,6 +74,11 @@ def main(
             typer.echo(shlex.join(cmd.argv))
             return
         cmd.write_files()
+        # Listen to the mix first, so its loudness can be set exactly in the render.
+        heard = subprocess.run(cmd.listen, capture_output=True, text=True, check=False)
+        if heard.returncode == 0:
+            stats = ffmpeg.parse_mix_stats(heard.stderr)
+            cmd = ffmpeg.build(board, slots, output, Path(tmp), font=font, mix=stats)
         typer.echo(f"Rendering {len(slots)} scenes, {cmd.total:.1f}s, to {output}")
         result = subprocess.run(cmd.argv, capture_output=True, text=True, check=False)
         if result.returncode != 0:
@@ -102,7 +107,7 @@ def _report(board: Storyboard, slots: list[timeline.Slot], level: measure.Loudne
                 "start": slot.start,
                 "duration": slot.duration,
                 "transition": slot.transition.model_dump() if slot.transition else None,
-                "voiceover": probe.duration(s.voiceover) if s.voiceover else None,
+                "voiceover": slot.voice,
                 "subtitle": s.subtitle,
                 "lower_third": s.lower_third,
                 "chapter": s.chapter,
@@ -117,6 +122,7 @@ def _report(board: Storyboard, slots: list[timeline.Slot], level: measure.Loudne
         "music": bool(board.music),
         "duck": bool(board.music and board.music.duck),
         "chapters": timeline.chapters(slots),
+        "cues": timeline.cues(slots),
         "scenes": scenes,
         "loudness": {
             "integrated": level.integrated,

@@ -1,75 +1,64 @@
-// The demo page: a timeline drawn from the tool's JSON report, synced to the video.
+// The demo page: the storyboard, both cuts of the film and a timeline, all from the files the
+// tool wrote (report.json, command.txt, chapters.txt) and kept in step with the video.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const get = (f, kind = "json") => fetch(f).then((r) => (r.ok ? r[kind]() : Promise.reject(new Error(f))));
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const COLORS = { title: "#8b7cf6", clip: "#4c9be8", image: "#e8b04a" };
 
 const [report, storyboard, command, chapters] = await Promise.all([
   get("report.json"), get("storyboard.json", "text"), get("command.txt", "text"), get("chapters.txt", "text"),
 ]);
-const video = $("main");
-const vertical = $("vertical");
-const T = report.total;
+const board = JSON.parse(storyboard);
+const video = $("main"), vertical = $("vertical");
+const T = report.total, pc = (t) => `${(100 * t) / T}%`;
+const KIND = { title: "Title card", clip: "Clip", image: "Still picture" };
+const NAMES = { fade: "fades in", circleopen: "opens as a circle", slideup: "slides up", fadeblack: "fades from black", wipeleft: "wipes in", dissolve: "dissolves in" };
 
-// ---- Timeline ----
-const W = 1000, left = 92, right = 10, plot = W - left - right;
-const x = (t) => left + (t / T) * plot;
-const rows = [
-  { key: "scenes", label: "Scenes", y: 6, h: 34 },
-  { key: "voice", label: "Voice-over", y: 48, h: 18 },
-  { key: "subs", label: "Subtitles", y: 72, h: 18 },
-  { key: "loud", label: "Loudness", y: 98, h: 70 },
-];
-const H = 196;
-let svg = "";
-for (const r of rows) svg += `<text x="0" y="${r.y + r.h / 2 + 4}">${r.label}</text>`;
-for (const s of report.scenes) {
-  const x0 = x(s.start), x1 = x(s.start + s.duration);
-  svg += `<rect x="${x0}" y="6" width="${x1 - x0}" height="34" rx="4" fill="${COLORS[s.type]}" fill-opacity="0.85"/>`;
-  if (s.transition) {
-    const t1 = x(s.start + s.transition.duration);
-    svg += `<rect x="${x0}" y="6" width="${t1 - x0}" height="34" fill="url(#hatch)"/>`;
-  }
-  svg += `<text class="lbl" x="${x0 + 6}" y="21" style="fill:#fff">${esc(s.type)}</text>`;
-  svg += `<text x="${x0 + 6}" y="34" style="fill:#fff;opacity:.85">${esc(s.transition ? s.transition.type : s.index ? "cut" : "")}</text>`;
-  if (s.voiceover) svg += `<rect x="${x0}" y="48" width="${x(s.start + s.voiceover) - x0}" height="18" rx="3" fill="#4fd18b" fill-opacity="0.8"/>`;
-  if (s.subtitle) svg += `<rect x="${x0 + 1}" y="72" width="${x1 - x0 - 2}" height="18" rx="3" fill="#9aa6c4" fill-opacity="0.45"><title>${esc(s.subtitle)}</title></rect>`;
-}
-// Loudness: momentary LUFS from -40 to -6, with the target.
-const lo = -40, hi = -6, ly = (v) => 98 + 70 - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * 70;
-const pts = report.loudness.momentary.filter(([t]) => t <= T).map(([t, m]) => `${x(t).toFixed(1)},${ly(m).toFixed(1)}`).join(" ");
-svg += `<line x1="${left}" x2="${W - right}" y1="${ly(report.target_loudness)}" y2="${ly(report.target_loudness)}" stroke="#ff6b7a" stroke-dasharray="4 4"/>`;
-svg += `<text x="${W - right - 4}" y="${ly(report.target_loudness) - 4}" text-anchor="end">target ${report.target_loudness} LUFS</text>`;
-svg += `<polyline points="${pts}" fill="none" stroke="#6ea8ff" stroke-width="1.6"/>`;
-for (let t = 0; t <= T; t += 2) svg += `<text x="${x(t)}" y="186" text-anchor="middle">${clock(t)}</text>`;
-svg += `<line id="playhead" x1="${left}" x2="${left}" y1="2" y2="172" stroke="var(--text)" stroke-width="2"/>`;
-const el = $("timeline");
-el.setAttribute("viewBox", `0 0 ${W} ${H}`);
-el.innerHTML = `<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#fff" fill-opacity="0.35"/></pattern></defs>${svg}`;
-$("legend").innerHTML = [["#8b7cf6", "title card"], ["#4c9be8", "clip"], ["#e8b04a", "still image"], ["#4fd18b", "voice-over"], ["#6ea8ff", "loudness, momentary"]]
-  .map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("") + "<span>Hatched: the transition into a scene, overlapping the one before</span>";
+// ---- The storyboard: what was written for each scene ----
+const colour = (json) => esc(json).replace(/&quot;([\w]+)&quot;:/g, '<span class="k">$1</span>:').replace(/&quot;(.*?)&quot;/g, '<span class="s">$1</span>');
+const written = (s) => Object.entries(s).filter(([k]) => k !== "type").map(([k, v]) => `"${k}": ${typeof v === "object" ? Object.values(v).join(", ") : JSON.stringify(v)}`).join("\n");
+$("scenes").innerHTML = report.scenes.map((s, i) => `<li><button type="button" class="scene" data-i="${i}" aria-expanded="false" aria-controls="w${i}"><time>${clock(s.start)}</time>
+  <span><b>${esc(s.type === "title" ? s.label : s.lower_third || (s.type === "clip" ? "The turning beam" : s.label))}</b><span>${KIND[s.type]}, ${s.duration.toFixed(0)} s${s.transition ? `, ${NAMES[s.transition.type] ?? s.transition.type}` : ""}</span></span></button><pre id="w${i}" hidden>${colour(written(board.scenes[i]))}</pre></li>`).join("");
 
-function seek(t) {
-  video.currentTime = t;
-  vertical.currentTime = t;
-}
-el.addEventListener("click", (e) => {
-  const box = el.getBoundingClientRect();
-  const t = (((e.clientX - box.left) / box.width) * W - left) / plot * T;
+// ---- The timeline ----
+const box = (cls, a, b, text = "", style = "") => `<i class="${cls}" style="left:${pc(a)};width:${pc(b - a)};${style}">${esc(text)}</i>`;
+const film = report.scenes.map((s, i) => {
+  const next = report.scenes[i + 1]?.start ?? T;
+  return `<i data-i="${i}" style="left:${pc(s.start)};width:${pc(next - s.start)};background-image:url(frames/${i}.jpg)"></i>` + (s.transition ? box("cut", s.start, s.start + s.transition.duration) : "");
+}).join("");
+const voice = report.scenes.filter((s) => s.voiceover).map((s) => box("", s.start, s.start + s.voiceover, "Voice")).join("");
+const subs = report.cues.map(([a, b, text]) => box("", a, b - 0.05, text)).join("");
+// Loudness every tenth of a second, from -42 to -8 LUFS, drawn up and down from the middle.
+const lo = -42, hi = -8, high = (v) => Math.max(0.02, (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * 28;
+const pts = report.loudness.momentary.filter(([t]) => t <= T);
+const speaking = (t) => report.scenes.some((s) => s.voiceover && t >= s.start && t <= s.start + s.voiceover);
+const wave = pts.filter((_, i) => i % 2 === 0).map(([t, v]) => `<rect x="${((1000 * t) / T).toFixed(1)}" y="${(29 - high(v)).toFixed(1)}" width="3.6" height="${(2 * high(v)).toFixed(1)}" rx="1.5" fill="${speaking(t) ? "#7fa8ff" : "#5b6072"}"/>`).join("");
+const ticks = Array.from({ length: Math.floor(T / 5) + 1 }, (_, i) => `<span style="left:${pc(i * 5)}">${clock(i * 5)}</span>`).join("");
+$("line").innerHTML = `<div class="ticks">${ticks}</div><div class="track film"><span>Picture</span>${film}</div><div class="track voice"><span>Voice</span>${voice}</div>
+  <div class="track subs"><span>Subtitles</span>${subs}</div><div class="track sound"><span>Sound level</span><svg viewBox="0 0 1000 58" preserveAspectRatio="none" aria-hidden="true">${wave}</svg></div><div class="head" id="head"></div>`;
+
+const seek = (t) => { video.currentTime = t; vertical.currentTime = t; };
+$("line").addEventListener("click", (e) => {
+  const r = $("line").querySelector(".film").getBoundingClientRect();
+  const t = ((e.clientX - r.left) / r.width) * T;
   if (t >= 0 && t <= T) seek(t);
 });
-
-// ---- Chapters ----
-$("chapters").innerHTML = report.chapters.map(([t, title]) => `<button data-t="${t}"><span>${clock(t)}</span>${esc(title)}</button>`).join("");
-$("chapters").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { seek(Number(b.dataset.t)); video.play(); } });
+const buttons = [...document.querySelectorAll(".scene")], frames = [...document.querySelectorAll(".film i[data-i]")];
+let current = -1;
+function show(i, scroll = true) {
+  if (i === current) return;
+  current = i;
+  buttons.forEach((b, n) => { b.setAttribute("aria-expanded", String(n === i)); $(`w${n}`).hidden = n !== i; });
+  frames.forEach((f, n) => f.classList.toggle("on", n === i));
+  const list = $("scenes");
+  if (scroll && list.scrollHeight > list.clientHeight) list.scrollTo({ top: buttons[i].offsetTop - list.offsetTop, behavior: "smooth" });
+}
+$("scenes").addEventListener("click", (e) => { const b = e.target.closest(".scene"); if (!b) return; const s = report.scenes[b.dataset.i]; seek(s.start + (s.transition?.duration ?? 0) + 0.05); });
 
 function tick() {
   const t = video.currentTime;
-  $("playhead").setAttribute("x1", x(t)); $("playhead").setAttribute("x2", x(t));
-  let current = -1;
-  report.chapters.forEach(([s], i) => { if (t >= s) current = i; });
-  [...$("chapters").children].forEach((b, i) => b.classList.toggle("on", i === current));
+  $("head").style.left = `calc(104px + (100% - 120px) * ${t / T})`;
+  show(Math.max(0, report.scenes.findLastIndex((s) => t >= s.start)));
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
@@ -77,27 +66,15 @@ video.addEventListener("play", () => { vertical.currentTime = video.currentTime;
 video.addEventListener("pause", () => vertical.pause());
 video.addEventListener("seeked", () => { if (Math.abs(vertical.currentTime - video.currentTime) > 0.3) vertical.currentTime = video.currentTime; });
 
-// ---- Stats and code ----
+// ---- What came out ----
 const L = report.loudness;
-const onTarget = Math.abs(L.integrated - report.target_loudness) <= 1;
-$("stats").innerHTML = [
-  [`${T.toFixed(1)} s`, `${report.scenes.length} scenes, ${report.width}×${report.height}`],
-  [`${L.integrated} LUFS`, `loudness, target ${report.target_loudness}`, onTarget ? "ok" : ""],
-  [`${L.true_peak} dBFS`, "true peak"],
-  [`${L.range} LU`, "loudness range"],
-].map(([b, s, c]) => `<div class="stat ${c || ""}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
-$("yt").textContent = chapters.trim();
-
-const graphLines = (cmd) => cmd.replace(/-filter_complex '([^']*)'/, (_, g) => `-filter_complex '\n  ${g.split(";").join(";\n  ")}\n'`);
-const CODE = {
-  storyboard: [storyboard, "Every field is checked with pydantic before anything runs: types, ranges, even sizes for H.264."],
-  command: [graphLines(command), `One FFmpeg run, no intermediate files: ${command.match(/-filter_complex/g)?.length ? command.split("-filter_complex")[1].split(";").length : 0} filter statements, here split one per line.`],
-};
-function show(tab) {
-  [...$("tabs").children].forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
-  $("code").textContent = CODE[tab][0];
-  $("code-note").textContent = CODE[tab][1];
-}
-$("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.t); });
-show("storyboard");
+$("facts").innerHTML = [
+  ["2 cuts", "Wide for the web and vertical for phones, from the same storyboard."],
+  [`${Math.round(T)} seconds`, `${report.scenes.length} scenes with ${report.scenes.filter((s) => s.transition).length} transitions, joined in one render.`],
+  [`${L.integrated} LUFS`, `Measured loudness. The storyboard asked for ${report.target_loudness}.`],
+  [`${L.true_peak} dB`, "Loudest peak, below the -1 dB that video sites ask for."],
+].map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("");
+$("json").textContent = storyboard.trim();
+$("command").textContent = command.trim().replace(/-filter_complex '([^']*)'/, (_, g) => `-filter_complex '\n  ${g.split(";").join(";\n  ")}\n'`);
+$("chapters").textContent = chapters.trim();
 document.body.dataset.ready = "1";

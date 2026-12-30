@@ -44,13 +44,13 @@ Above: what CI rendered on the last push, wide and vertical from the same storyb
 
 ## What it shows
 
-- **One filter graph.** The storyboard becomes a single `filter_complex`: every scene is fitted to the output size, given a steady frame rate and joined with a cut or an `xfade` transition; audio is placed with `adelay`, mixed with `amix`, and the music is ducked with `sidechaincompress` keyed by the voice track. One encode, no intermediate files.
+- **One filter graph.** The storyboard becomes a single `filter_complex`: every scene is fitted to the output size, given a steady frame rate and joined with a cut or an `xfade` transition; audio is placed with `adelay`, mixed with `amix`, and the music is ducked with `sidechaincompress` keyed by the voice track. One encode, no intermediate files; a quick audio-only pass before it measures the loudness.
 - **Transitions that keep the timing right.** A transition overlaps two scenes, so every later scene, voice-over and subtitle moves earlier by its length; it's capped at a third of either scene.
 - **Any shape.** `--size 1080x1920` makes a vertical cut from the same storyboard; `fit` pads with bars, crops to fill, or fills with a blurred copy of the picture. Title text wraps and subtitles resize to fit the frame.
 - **Chapters and captions.** Scenes can start a chapter (written into the file, and as a list for a YouTube description with `--chapters`) and carry a lower-third caption that fades in.
 - **Checked after rendering.** `--report` writes the timeline and the loudness FFmpeg's EBU R128 meter measured in the finished file.
-- **Timing that follows the voice.** A scene lasts as long as its clip or image, or its voice-over if that's longer (clips hold their last frame). Subtitle cues come from the same timeline, so they always line up.
-- **Broadcast-style audio.** The final mix goes through `loudnorm` (EBU R128) to a target loudness, -16 LUFS by default.
+- **Timing that follows the voice.** A scene lasts as long as its clip or image, or its voice-over if that's longer (clips hold their last frame). A long subtitle is split at its sentences, and each piece stays up for its share of the voice-over.
+- **Loudness that lands where you ask.** It listens to the mix first, then sets it in one even step to the target (EBU R128, -16 LUFS by default), with peaks held below the -1 dBTP that video sites ask for.
 - **Subtitles two ways.** Soft (`mov_text`, the viewer can turn them off) or burned in with libass.
 - **Safe by construction.** Storyboards are validated with pydantic before anything runs (types, ranges, even dimensions for H.264, unknown keys rejected). FFmpeg runs from an argument list, never a shell string; title text is passed through a file so quotes and colons can't break the filter graph; paths are escaped for filter options.
 - **Tested on real renders.** Tests generate test media with FFmpeg, render small videos, and check duration and streams with `ffprobe`. CI installs FFmpeg and runs them all, with Ruff and strict mypy.

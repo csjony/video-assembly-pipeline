@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8"><title>Demo scenes</title>
+<style>@font-face{font-family:Sora;src:url(../fonts/sora-latin-wght-normal.woff2);font-weight:100 800}</style>
+<body style="margin:0;background:#000"><canvas id="c" width="1280" height="720"></canvas>
+<script>
+// Draws the demo film's pictures. draw(name, t) paints one frame; draw.mjs saves them.
+const c = document.getElementById("c"), g = c.getContext("2d"), W = 1280, H = 720, TAU = Math.PI * 2;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const STARS = Array.from({ length: 150 }, () => [rnd() * W, rnd() * 420, 0.5 + rnd() * 1.3, rnd() * TAU]);
+const grad = (x0, y0, x1, y1, ...s) => { const k = g.createLinearGradient(x0, y0, x1, y1); s.forEach(([o, v]) => k.addColorStop(o, v)); return k; };
+const poly = (pts, fill) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = fill; g.fill(); };
+const wave = (y, amp, len, speed, t, fill) => { g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 8) g.lineTo(x, y + Math.sin(x / len + t * speed) * amp + Math.sin(x / (len * 0.43) - t * speed * 0.7) * amp * 0.4); g.lineTo(W, H); g.closePath(); g.fillStyle = fill; g.fill(); };
+
+function nightSky(t, moon = true) {
+  g.fillStyle = grad(0, 0, 0, 520, [0, "#0b1230"], [0.6, "#1d2b5c"], [1, "#3f4d86"]); g.fillRect(0, 0, W, H);
+  for (const [x, y, r, p] of STARS) { g.globalAlpha = 0.45 + 0.4 * Math.sin(t * 1.3 + p); g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+  g.globalAlpha = 1;
+  if (moon) { g.fillStyle = "#f7e9c8"; g.beginPath(); g.arc(1040, 130, 42, -2.0, 1.62); g.quadraticCurveTo(1085, 118, 1040 + Math.cos(-2) * 42, 130 + Math.sin(-2) * 42); g.fill(); }
+}
+function lighthouse(x, base, s, lit) {
+  g.save(); g.translate(x, base); g.scale(s, s);
+  poly([[-46, 0], [46, 0], [30, -270], [-30, -270]], "#f3efe6");
+  g.save(); g.beginPath(); g.moveTo(-46, 0); g.lineTo(46, 0); g.lineTo(30, -270); g.lineTo(-30, -270); g.clip();
+  g.fillStyle = "#d8452f"; for (const y of [-54, -162]) g.fillRect(-60, y - 54, 120, 54);
+  g.fillStyle = "rgba(20,24,60,.28)"; g.fillRect(6, -280, 60, 290); g.restore();
+  g.fillStyle = "#23305c"; for (const y of [-40, -135, -225]) { g.beginPath(); g.roundRect(-7, y - 20, 14, 24, 7); g.fill(); }
+  g.fillStyle = "#1a2348"; g.fillRect(-42, -282, 84, 12); g.fillRect(-24, -330, 48, 48);
+  g.fillStyle = lit ? "#ffe9a6" : "#b08f4d"; g.fillRect(-18, -326, 36, 42);
+  g.fillStyle = "#1a2348"; g.fillRect(-2, -326, 4, 42);
+  poly([[-32, -330], [32, -330], [0, -364]], "#d8452f"); g.fillStyle = "#d8452f"; g.fillRect(-2, -378, 4, 18); g.restore();
+}
+function beam(x, y, a, len, spread, alpha) {
+  const k = g.createRadialGradient(x, y, 0, x, y, len); k.addColorStop(0, `rgba(255,232,160,${alpha})`); k.addColorStop(1, "rgba(255,232,160,0)");
+  poly([[x, y], [x + Math.cos(a - spread) * len, y + Math.sin(a - spread) * len], [x + Math.cos(a + spread) * len, y + Math.sin(a + spread) * len]], k);
+}
+function ship(x, y, s, t) {
+  g.save(); g.translate(x, y + Math.sin(t * 1.4) * 3); g.rotate(Math.sin(t * 1.1) * 0.02); g.scale(s, s);
+  poly([[-70, 0], [74, 0], [56, 26], [-56, 26]], "#d8452f"); g.fillStyle = "#f3efe6"; g.fillRect(-58, -7, 122, 8);
+  g.fillStyle = "#f3efe6"; g.fillRect(-46, -40, 52, 34); g.fillStyle = "#23305c"; for (const i of [0, 1, 2]) g.fillRect(-40 + i * 16, -32, 9, 10);
+  g.fillStyle = "#1a2348"; g.fillRect(-30, -62, 16, 22); g.fillRect(34, -52, 4, 46); g.fillStyle = "#ffe9a6"; g.beginPath(); g.arc(36, -54, 5, 0, TAU); g.fill(); g.restore();
+}
+const scenes = {
+  // The light turning over the sea. One turn takes 8 seconds.
+  beam(t) {
+    nightSky(t);
+    const lx = 330, ly = 191, turn = (t / 8) * TAU, side = Math.cos(turn), near = Math.sin(turn);
+    for (const k of [0, Math.PI]) { const s = Math.cos(turn + k), a = s >= 0 ? 0.05 : Math.PI - 0.05; beam(lx, ly, a, 200 + 1000 * Math.abs(s), 0.05 + 0.13 * (1 - Math.abs(s)), 0.75); }
+    wave(486, 5, 90, 0.8, t, "#27396f"); 
+    g.fillStyle = grad(0, 480, 0, 620, [0, `rgba(255,232,160,${0.25 * Math.abs(side)})`], [1, "rgba(255,232,160,0)"]); g.fillRect(side > 0 ? lx : lx - 330, 486, side > 0 ? 950 : 330, 130);
+    ship(860 - t * 7, 505, 0.72, t);
+    wave(530, 8, 120, 1.1, t, "#1d2c5b");
+    poly([[0, 560], [90, 520], [190, 508], [300, 500], [430, 506], [520, 545], [610, 610], [660, 720], [0, 720]], "#121a3a");
+    poly([[0, 640], [150, 585], [340, 575], [480, 620], [560, 720], [0, 720]], "#0c1229");
+    lighthouse(lx, 510, 1.05, true);
+    const glow = g.createRadialGradient(lx, ly, 0, lx, ly, 150); const f = 0.35 + 0.55 * Math.pow(Math.abs(near), 6); glow.addColorStop(0, `rgba(255,240,190,${f})`); glow.addColorStop(1, "rgba(255,240,190,0)"); g.fillStyle = glow; g.fillRect(lx - 160, ly - 160, 320, 320);
+    wave(640, 9, 150, 1.4, t, "rgba(16,24,56,.92)");
+  },
+  // A still: how the lens turns light going every way into one flat beam.
+  lens() {
+    g.fillStyle = "#f4ead7"; g.fillRect(0, 0, W, H);
+    g.strokeStyle = "rgba(35,48,92,.09)"; g.lineWidth = 1; for (let x = 40; x < W; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = 40; y < H; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    const sx = 330, sy = 330, lx = 640;
+    // Each ring's back edge slopes more the farther it is from the middle.
+    const rings = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((i) => ({ i, y: sy + i * 58, h: i === 0 ? 56 : 54 }));
+    g.lineCap = "round";
+    for (const r of rings) { const yy = r.y; const k = grad(sx, 0, lx, 0, [0, "#e59a1c"], [1, "#f3bd4c"]); g.strokeStyle = k; g.lineWidth = 5; g.beginPath(); g.moveTo(sx, sy); g.lineTo(lx, yy); g.stroke(); g.fillStyle = grad(lx, 0, 1280, 0, [0, "rgba(243,189,76,.95)"], [1, "rgba(243,189,76,.35)"]); g.fillRect(lx + 20, yy - 7, W, 14); }
+    for (const r of rings) {
+      const slope = r.i * 11, x0 = lx - 14, x1 = lx + 46, t0 = r.y - r.h / 2, b0 = r.y + r.h / 2;
+      g.beginPath(); g.moveTo(x0, t0);
+      if (r.i === 0) { g.lineTo(x1 - 16, t0); g.quadraticCurveTo(x1 + 22, r.y, x1 - 16, b0); } else if (r.i > 0) { g.lineTo(x1, t0); g.lineTo(x1 - Math.min(46, slope), b0); } else { g.lineTo(x1 + Math.max(-46, slope), t0); g.lineTo(x1, b0); }
+      g.lineTo(x0, b0); g.closePath(); g.fillStyle = "rgba(98,170,196,.82)"; g.fill(); g.strokeStyle = "#23305c"; g.lineWidth = 3; g.stroke();
+    }
+    const glow = g.createRadialGradient(sx, sy, 0, sx, sy, 120); glow.addColorStop(0, "rgba(255,205,96,.95)"); glow.addColorStop(1, "rgba(255,205,96,0)"); g.fillStyle = glow; g.fillRect(sx - 130, sy - 130, 260, 260);
+    g.fillStyle = "#23305c"; g.beginPath(); g.roundRect(sx - 22, sy + 40, 44, 34, 6); g.fill(); g.fillStyle = "#fff6d8"; g.strokeStyle = "#23305c"; g.lineWidth = 4; g.beginPath(); g.arc(sx, sy, 34, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = "#23305c"; g.font = "600 30px Sora"; g.textAlign = "center"; g.fillText("Lamp", sx, 120); g.fillText("Rings of glass", lx + 14, 56); g.fillText("One flat beam", 1010, 56);
+  },
+  // Looking down on the coast: the light flashes twice, then waits. A 10 second rhythm.
+  rhythm(t) {
+    g.fillStyle = "#17376b"; g.fillRect(0, 0, W, H);
+    g.strokeStyle = "rgba(160,200,240,.13)"; g.lineWidth = 2; for (let i = 1; i < 12; i++) { g.beginPath(); g.arc(300, 330, i * 100, 0, TAU); g.stroke(); }
+    const p = t % 5, on = (a) => Math.max(0, 1 - Math.abs(p - a) / 0.32), flash = Math.max(on(0.7), on(1.7));
+    for (const start of [0.7, 1.7]) { const age = p - start; if (age > 0 && age < 2.6) { g.strokeStyle = `rgba(255,226,140,${0.75 * (1 - age / 2.6)})`; g.lineWidth = 10; g.beginPath(); g.arc(300, 330, age * 420, 0, TAU); g.stroke(); } }
+    poly([[0, 0], [250, 0], [285, 90], [232, 190], [306, 262], [352, 330], [300, 402], [214, 446], [262, 560], [180, 640], [214, 720], [0, 720]], "#d9c79a");
+    poly([[0, 0], [205, 0], [238, 92], [186, 196], [252, 276], [290, 330], [250, 384], [166, 440], [212, 556], [132, 636], [160, 720], [0, 720]], "#5f8f63");
+    g.fillStyle = "#4c7a52"; for (const [x, y, r] of [[70, 90, 34], [120, 150, 26], [60, 520, 38], [110, 590, 24], [90, 300, 30]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+    const glow = g.createRadialGradient(300, 330, 0, 300, 330, 230); glow.addColorStop(0, `rgba(255,232,150,${flash})`); glow.addColorStop(1, "rgba(255,232,150,0)"); g.fillStyle = glow; g.fillRect(60, 90, 480, 480);
+    g.fillStyle = "#f3efe6"; g.beginPath(); g.arc(300, 330, 25, 0, TAU); g.fill(); g.fillStyle = "#d8452f"; g.beginPath(); g.arc(300, 330, 17, 0, TAU); g.fill(); g.fillStyle = flash > 0.2 ? "#fff3c0" : "#8f2c1e"; g.beginPath(); g.arc(300, 330, 8, 0, TAU); g.fill();
+    const sx = 1010 - t * 24, sy = 210 + t * 12; g.save(); g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = 3; g.setLineDash([4, 12]); g.beginPath(); g.moveTo(1180, 125); g.lineTo(sx, sy); g.stroke(); g.setLineDash([]);
+    g.translate(sx, sy); g.rotate(2.68); g.beginPath(); g.moveTo(48, 0); g.quadraticCurveTo(14, -22, -38, -18); g.lineTo(-38, 18); g.quadraticCurveTo(14, 22, 48, 0); g.fillStyle = "#f3efe6"; g.fill(); g.fillStyle = "#d8452f"; g.fillRect(-24, -9, 26, 18); g.restore();
+    // The rhythm as the sailor writes it down.
+    const bx = 700, by = 560; g.fillStyle = "rgba(10,20,48,.72)"; g.beginPath(); g.roundRect(bx - 34, by - 62, 540, 112, 18); g.fill();
+    g.strokeStyle = "#7f9ccc"; g.lineWidth = 4; g.beginPath(); g.moveTo(bx, by + 18); g.lineTo(bx + 470, by + 18); g.stroke();
+    for (const o of [0, 5]) for (const a of [0.7, 1.7]) { const x = bx + ((o + a) / 10) * 470; g.fillStyle = "#ffe28c"; g.beginPath(); g.roundRect(x - 11, by - 34, 22, 52, 6); g.fill(); }
+    const hx = bx + ((t % 10) / 10) * 470; g.fillStyle = "#fff"; g.fillRect(hx - 2, by - 42, 4, 70);
+  },
+};
+window.ready = document.fonts.load("600 30px Sora");
+window.draw = (name, t) => { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; scenes[name](t); };
+</script>

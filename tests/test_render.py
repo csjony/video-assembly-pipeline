@@ -129,7 +129,8 @@ def test_vertical_cut_with_transitions_chapters_and_report(media: Path, tmp_path
     assert chapters.read_text().splitlines()[0] == "0:00 Start"
     r = json.loads(report.read_text())
     assert [s["start"] for s in r["scenes"]] == [0, 1.0, 2.4]
-    assert r["loudness"]["integrated"] == pytest.approx(-16, abs=1.5)
+    assert r["loudness"]["integrated"] == pytest.approx(-16, abs=0.6)
+    assert r["loudness"]["true_peak"] <= -1  # the ceiling video sites ask for
     assert len(r["loudness"]["momentary"]) > 20
 
 

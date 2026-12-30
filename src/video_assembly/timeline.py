@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +18,7 @@ class Slot:
     start: float
     duration: float
     transition: Transition | None = None  # how this scene comes in; overlaps the previous one
+    voice: float | None = None  # how long its voice-over is
 
     @property
     def end(self) -> float:
@@ -34,8 +37,9 @@ def plan(board: Storyboard, duration_of: Callable[[Path], float]) -> list[Slot]:
             length = end - scene.start
         elif isinstance(scene, ImageScene | TitleScene):
             length = scene.duration
-        if scene.voiceover:
-            length = max(length, duration_of(scene.voiceover) + 0.3)  # a breath after the voice ends
+        voice = duration_of(scene.voiceover) if scene.voiceover else None
+        if voice is not None:
+            length = max(length, voice + 0.3)  # a breath after the voice ends
         transition = None
         if i > 0:
             wanted = scene.transition or board.transition
@@ -43,7 +47,7 @@ def plan(board: Storyboard, duration_of: Callable[[Path], float]) -> list[Slot]:
                 overlap = round(min(wanted.duration, slots[-1].duration / 3, length / 3), 3)
                 transition = wanted.model_copy(update={"duration": overlap})
                 t -= overlap
-        slots.append(Slot(i, scene, round(t, 3), round(length, 3), transition))
+        slots.append(Slot(i, scene, round(t, 3), round(length, 3), transition, voice))
         t += length
     return slots
 
@@ -101,10 +105,41 @@ def _timestamp(seconds: float) -> str:
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
 
+# The most characters one subtitle shows at once: two lines of a widescreen picture.
+CUE_LENGTH = 84
+
+
+def cues(slots: list[Slot]) -> list[tuple[float, float, str]]:
+    """(start, end, text) for every subtitle. A long text is split at its sentences, and a long
+    sentence at a word, and each piece stays up for its share of the voice-over (or the scene)."""
+    out: list[tuple[float, float, str]] = []
+    for slot in slots:
+        text = " ".join((slot.scene.subtitle or "").split())
+        if not text:
+            continue
+        pieces = [text]
+        if len(text) > CUE_LENGTH:
+            sentences = re.split(r"(?<=[.!?])\s+", text)
+            pieces = [
+                part
+                for s in sentences
+                for part in textwrap.wrap(s, max(CUE_LENGTH // 2, len(s) // -(-len(s) // CUE_LENGTH) + 8))
+            ]
+        spoken = slot.voice if slot.voice is not None else slot.duration
+        t, letters = slot.start, sum(map(len, pieces))
+        for n, piece in enumerate(pieces, start=1):
+            # The last piece stays until the scene ends.
+            end = slot.end if n == len(pieces) else t + spoken * len(piece) / letters
+            out.append((round(t, 3), round(end, 3), piece))
+            t = end
+    # A transition overlaps two scenes; one subtitle leaves as the next arrives.
+    following = [start for start, _, _ in out[1:]] + [float("inf")]
+    return [(start, min(end, nxt), text) for (start, end, text), nxt in zip(out, following, strict=True)]
+
+
 def srt(slots: list[Slot]) -> str:
-    """SubRip subtitles, one cue per scene that has subtitle text."""
-    cues = []
-    for n, slot in enumerate((s for s in slots if s.scene.subtitle), start=1):
-        text = (slot.scene.subtitle or "").replace("\r", "").strip()
-        cues.append(f"{n}\n{_timestamp(slot.start)} --> {_timestamp(slot.end)}\n{text}\n")
-    return "\n".join(cues)
+    """The subtitles as a SubRip file."""
+    return "\n".join(
+        f"{n}\n{_timestamp(start)} --> {_timestamp(end)}\n{text}\n"
+        for n, (start, end, text) in enumerate(cues(slots), start=1)
+    )

@@ -22,20 +22,32 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
-      - name: Make the source media and render the demo video
+      - name: Speak the voice-overs
+        # Piper with a voice trained on the public-domain LJ Speech recordings. If the voice
+        # can't be fetched, espeak-ng speaks instead, so the page still builds.
         run: |
-          sh demo/make_media.sh demo/media
-          mkdir -p site
-          assemble demo/storyboard.json -o site/demo.mp4 --chapters site/chapters.txt --report site/report.json
-          assemble demo/storyboard.json -o site/vertical.mp4 --size 720x1280 --fit blur
-          assemble demo/storyboard.json -o demo.mp4 --dry-run | sed "s#$PWD/##g" > site/command.txt
-          ffmpeg -hide_banner -loglevel error -y -ss 4 -i site/demo.mp4 -frames:v 1 -vf scale=1280:-1 site/poster.jpg
+          pip install "piper-tts>=1.3,<2"
+          python -m piper.download_voices en_US-ljspeech-high && voice=en_US-ljspeech-high.onnx || voice=
+          python demo/voice.py demo/storyboard.json $voice
+      - name: Render the film both ways and measure it
+        run: |
+          sh demo/render.sh site
           ffprobe -v error -show_chapters -of compact site/demo.mp4
-          python -c "import json; r = json.load(open('site/report.json')); assert abs(r['loudness']['integrated'] - r['target_loudness']) <= 1, r['loudness']"
+          python -c "import json; l = json.load(open('site/report.json'))['loudness']; assert abs(l['integrated'] + 16) <= 0.5 and l['true_peak'] <= -1, l"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check the page in a browser and take screenshots
+        run: |
+          npm i --no-save playwright@1.63.0 @axe-core/playwright@4
+          npx playwright install --with-deps chrome
+          mkdir -p site/shots
+          (cd site && python3 -m http.server 8080 > /dev/null 2>&1 &)
+          sleep 1
+          node .github/scripts/shots.mjs http://localhost:8080/ site/shots
       - name: Publish to GitHub Pages
         if: github.ref == 'refs/heads/main'
         run: |
-          cp demo/index.html demo/app.js demo/demo.css demo/storyboard.json site/
           cd site
           touch .nojekyll
           git init -q -b gh-pages

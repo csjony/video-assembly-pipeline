@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from video_assembly.ffmpeg import escape_filter_value
+from video_assembly.ffmpeg import escape_filter_value, parse_mix_stats
 from video_assembly.storyboard import Storyboard
-from video_assembly.timeline import plan, srt
+from video_assembly.timeline import cues, plan, srt
 
 
 def board(**kw):
@@ -118,3 +118,31 @@ def test_loudness_log_is_parsed():
     got = parse(log.replace("Integrated loudness:\n    I:", "Integrated loudness:\n    I:"))
     assert got.momentary == [(0.1, -120.0), (0.2, -18.3)]
     assert (got.integrated, got.range, got.true_peak) == (-16.1, 3.2, -1.6)
+
+
+def test_long_subtitles_split_at_sentences_and_follow_the_voice():
+    text = (
+        "The lamp itself is small. Rings of glass around it bend its light into one flat beam, "
+        "seen many miles away."
+    )
+    board = Storyboard.model_validate(
+        {"scenes": [{"type": "title", "text": "T", "duration": 12, "voiceover": "v.wav", "subtitle": text}]}
+    )
+    found = cues(plan(board, lambda _: 10.0))
+    assert found[0][2] == "The lamp itself is small."
+    assert " ".join(c[2] for c in found) == text  # nothing lost
+    assert all(len(c[2]) <= 84 for c in found)
+    assert [c[0] for c in found[1:]] == [c[1] for c in found[:-1]]  # no gaps, no overlaps
+    assert found[1][0] == pytest.approx(10 * 25 / (len(text) - len(found) + 1), abs=0.01)
+    assert found[-1][1] == 12
+
+
+def test_mix_stats_are_read_and_silence_is_skipped():
+    log = """[Parsed_loudnorm_3 @ 0x1]
+{
+	"input_i" : "-21.55", "input_tp" : "-4.10", "input_lra" : "6.30", "input_thresh" : "-32.08",
+	"output_i" : "-16.02", "normalization_type" : "dynamic", "target_offset" : "0.12"
+}"""
+    stats = parse_mix_stats(log)
+    assert stats and (stats.integrated, stats.true_peak, stats.offset) == (-21.55, -4.1, 0.12)
+    assert parse_mix_stats(log.replace("-21.55", "-inf")) is None
