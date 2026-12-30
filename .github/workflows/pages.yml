@@ -42,9 +42,7 @@ jobs:
           npm i --no-save playwright@1.63.0 @axe-core/playwright@4
           npx playwright install --with-deps chrome
           mkdir -p site/shots
-          (cd site && python3 -m http.server 8080 > /dev/null 2>&1 &)
-          sleep 1
-          node .github/scripts/shots.mjs http://localhost:8080/ site/shots
+          node .github/scripts/shots.mjs site site/shots
       - name: Publish to GitHub Pages
         if: github.ref == 'refs/heads/main'
         run: |
