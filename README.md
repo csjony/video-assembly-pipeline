@@ -19,9 +19,9 @@
 
 > Portfolio project, built with AI-assisted engineering.
 
-![The video CI rendered from the sample storyboard, and the same storyboard as a vertical cut](docs/walkthrough.gif)
+![The short film about a lighthouse that CI rendered from the sample storyboard](docs/walkthrough.gif)
 
-Above: what CI rendered on the last push, wide and vertical from the same storyboard. CI makes its own source media, renders the storyboard twice and measures the result; the demo page plays it with the tool's own timeline report.
+Above: the wide cut CI rendered from the sample storyboard; the same file also gives a vertical one. CI makes its own source media, renders the storyboard twice and measures the result; the demo page plays it with the tool's own timeline report.
 
 ## For reviewers
 
