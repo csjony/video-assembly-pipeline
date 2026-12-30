@@ -1,6 +1,6 @@
 /* An editing room: near-black, the film's own lamp yellow, and the timeline as the main tool. */
 @font-face { font-family: Sora; src: url(fonts/sora-latin-wght-normal.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
-:root { --bg: #0e0f13; --raise: #191b22; --line: #2c2f3a; --ink: #f3f1ea; --muted: #a9acb8; --lamp: #ffd36b; --sea: #7fa8ff; --red: #ff8571; }
+:root { color-scheme: dark; --bg: #0e0f13; --raise: #191b22; --line: #2c2f3a; --ink: #f3f1ea; --muted: #a9acb8; --lamp: #ffd36b; --sea: #7fa8ff; --red: #ff8571; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 Sora, system-ui, sans-serif; }
 .wrap { max-width: 1320px; margin: 0 auto; padding: 0 28px; }
@@ -50,7 +50,7 @@ footer { color: var(--muted); padding-top: 26px !important; padding-bottom: 40px
 
 @media (max-width: 1000px) {
   .studio { grid-template-columns: minmax(0, 1fr) auto; --h: calc((100vw - 56px - 14px) / (16 / 9 + 9 / 16)); }
-  .board { grid-column: 1 / -1; grid-row: 2; height: auto; max-height: 420px; }
+  .board { grid-column: 1 / -1; grid-row: 2; height: auto; }
   dl { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 620px) {
