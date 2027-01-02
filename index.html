@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storyboard to video: write the scenes, get a finished film</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314161c'/%3E%3Cpath d='m12 9 12 7-12 7z' fill='%23ffd166'/%3E%3C/svg%3E">
+<meta name="description" content="A Python tool that turns a short storyboard file into a finished video with transitions, voice, ducked music, subtitles and chapters, wide and vertical, in one FFmpeg render.">
+<link rel="preload" href="fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header class="wrap">
+  <h1>Write the scenes. Get the finished film.</h1>
+  <a href="https://github.com/csjony/video-assembly-pipeline">Source on GitHub</a>
+</header>
+<main>
+  <div class="wrap studio">
+    <section class="board" aria-labelledby="board-h">
+      <h2 id="board-h">The storyboard</h2>
+      <ol id="scenes"></ol>
+    </section>
+    <figure class="wide"><video id="main" src="demo.mp4" controls playsinline preload="metadata" poster="poster.jpg" aria-label="The finished film, How a lighthouse talks to ships"></video></figure>
+    <figure class="tall"><video id="vertical" src="vertical.mp4" playsinline preload="metadata" muted poster="vertical.jpg" aria-label="The same film as a vertical cut, without sound"></video></figure>
+  </div>
+  <section class="wrap" aria-label="Timeline">
+    <div class="scroll" tabindex="0" role="region" aria-label="Timeline, click to jump"><div class="line" id="line"></div></div>
+    <p class="hint">Click the timeline or a scene to jump. The music drops whenever the voice speaks.</p>
+  </section>
+  <section class="wrap about" aria-labelledby="out-h">
+    <h2 id="out-h">What came out</h2>
+    <dl id="facts"></dl>
+    <details><summary>The whole storyboard file</summary><pre id="json" tabindex="0"></pre></details>
+    <details><summary>The FFmpeg command it wrote</summary><pre id="command" tabindex="0"></pre></details>
+    <details><summary>Chapters, ready for a YouTube description</summary><pre id="chapters" tabindex="0"></pre></details>
+  </section>
+</main>
+<footer class="wrap">A portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering. The pictures and music are drawn and synthesised by code in the repository; the voice is a public-domain synthetic one.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
