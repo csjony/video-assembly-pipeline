@@ -22,5 +22,6 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check . && ruff format --check .
       - run: mypy src
+      - run: pip-audit --skip-editable
       - name: Tests, including real renders
         run: pytest

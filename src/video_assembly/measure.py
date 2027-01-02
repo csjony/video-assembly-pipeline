@@ -11,7 +11,7 @@ FRAME = re.compile(r"t:\s*([\d.]+)\s+TARGET:.*?M:\s*(-?[\d.]+|-inf)\s+S:\s*(-?[\
 SUMMARY = {
     "integrated": re.compile(r"Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS"),
     "range": re.compile(r"Loudness range:\s+LRA:\s+(-?[\d.]+) LU"),
-    "true_peak": re.compile(r"True peak:\s+Peak:\s+(-?[\d.]+) dBFS"),
+    "true_peak": re.compile(r"True peak:\s+Peak:\s+(-?[\d.]+|-inf) dBFS"),
 }
 
 
@@ -35,7 +35,7 @@ def parse(log: str) -> Loudness:
         matches = pattern.findall(log)
         if not matches:
             raise ValueError(f"no {key} in the ebur128 output")
-        found[key] = float(matches[-1])
+        found[key] = _num(matches[-1])
     return Loudness(momentary=momentary, **found)
 
 

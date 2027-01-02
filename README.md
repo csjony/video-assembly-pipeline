@@ -29,14 +29,14 @@ Above: the wide cut CI rendered from the sample storyboard; the same file also g
 
 - FFmpeg filter graphs built in code: fitting every scene to one shape, xfade transitions, lower thirds, burned-in subtitles and chapter metadata.
 - Audio done properly: music ducked under the voice with a sidechain compressor and loudness normalised to a target with EBU R128.
-- A validated input format (pydantic) and a timeline that's computed before anything renders.
-- Tests that render real videos and measure them, and mypy in strict mode.
+- A validated input format (pydantic) and a timeline counted in whole frames before anything renders, so the voice stays with the picture however many scenes there are.
+- Tests that render real videos, then look at the pixels, the streams and the loudness; mypy in strict mode.
 
 **Code worth reading**
 
 | File | Why |
 | --- | --- |
-| [`src/video_assembly/ffmpeg.py`](src/video_assembly/ffmpeg.py#L169) | Building the filter graph: joins, transitions, captions, mixing |
+| [`src/video_assembly/ffmpeg.py`](src/video_assembly/ffmpeg.py) | Building the filter graph: joins, transitions, captions, mixing |
 | [`src/video_assembly/timeline.py`](src/video_assembly/timeline.py) | Scene timings with overlapping transitions, and chapters |
 | [`src/video_assembly/storyboard.py`](src/video_assembly/storyboard.py) | The storyboard format and its validation |
 | [`src/video_assembly/measure.py`](src/video_assembly/measure.py) | Reading loudness and true peak from FFmpeg's meter |
@@ -45,15 +45,15 @@ Above: the wide cut CI rendered from the sample storyboard; the same file also g
 ## What it shows
 
 - **One filter graph.** The storyboard becomes a single `filter_complex`: every scene is fitted to the output size, given a steady frame rate and joined with a cut or an `xfade` transition; audio is placed with `adelay`, mixed with `amix`, and the music is ducked with `sidechaincompress` keyed by the voice track. One encode, no intermediate files; a quick audio-only pass before it measures the loudness.
-- **Transitions that keep the timing right.** A transition overlaps two scenes, so every later scene, voice-over and subtitle moves earlier by its length; it's capped at a third of either scene.
+- **Transitions that keep the timing right.** A transition overlaps two scenes, so every later scene, voice-over and subtitle moves earlier by its length; it's capped at a third of either scene. Scene lengths are rounded up to whole frames first: left uncounted, those odd moments would put the picture seconds behind the voice in a long film.
 - **Any shape.** `--size 1080x1920` makes a vertical cut from the same storyboard; `fit` pads with bars, crops to fill, or fills with a blurred copy of the picture. Title text wraps and subtitles resize to fit the frame.
-- **Chapters and captions.** Scenes can start a chapter (written into the file, and as a list for a YouTube description with `--chapters`) and carry a lower-third caption that fades in.
+- **Chapters and captions.** Scenes can start a chapter (written into the file, and as a list for a YouTube description with `--chapters`) and carry a lower-third caption that wraps to the frame and fades in. The tool says so when YouTube would ignore the list (fewer than three chapters, or one under ten seconds).
 - **Checked after rendering.** `--report` writes the timeline and the loudness FFmpeg's EBU R128 meter measured in the finished file.
 - **Timing that follows the voice.** A scene lasts as long as its clip or image, or its voice-over if that's longer (clips hold their last frame). A long subtitle is split at its sentences, and each piece stays up for its share of the voice-over.
 - **Loudness that lands where you ask.** It listens to the mix first, then sets it in one even step to the target (EBU R128, -16 LUFS by default), with peaks held below the -1 dBTP that video sites ask for.
 - **Subtitles two ways.** Soft (`mov_text`, the viewer can turn them off) or burned in with libass.
-- **Safe by construction.** Storyboards are validated with pydantic before anything runs (types, ranges, even dimensions for H.264, unknown keys rejected). FFmpeg runs from an argument list, never a shell string; title text is passed through a file so quotes and colons can't break the filter graph; paths are escaped for filter options.
-- **Tested on real renders.** Tests generate test media with FFmpeg, render small videos, and check duration and streams with `ffprobe`. CI installs FFmpeg and runs them all, with Ruff and strict mypy.
+- **Safe by construction.** Storyboards are validated with pydantic before anything runs (types, ranges, even dimensions for H.264, unknown keys rejected). FFmpeg runs from an argument list, never a shell string; titles and captions are passed through files and shown as written, so quotes, colons and `%` are safe; paths are escaped for filter options. Mistakes are named before anything renders: a missing file, a clip shorter than asked, a voice-over with no sound in it. The video is written beside its final name and moved there when it's whole, so a failed render never replaces a good one.
+- **Tested on real renders.** Tests generate test media with FFmpeg, render small videos, and check what came out. CI installs FFmpeg and runs them all, with Ruff and strict mypy.
 
 ## Storyboard
 
@@ -71,7 +71,7 @@ Above: the wide cut CI rendered from the sample storyboard; the same file also g
 }
 ```
 
-Scene types: `clip` (with `start`, `end`, `keep_audio`), `image` (with `duration`, `zoom`) and `title` (with `text`, `background`, `color`). Any scene can have a `voiceover`, a `subtitle`, a `lower_third`, a `chapter` and a `transition` (`type` such as `fade`, `wipeleft`, `slideup` or `fadeblack`, and `duration`). Top level: `width`, `height`, `fps`, `fit`, `transition` (the default between scenes), `music`, `burn_subtitles`, `loudness`. Media paths are relative to the storyboard file. A full example is in `examples/storyboard.json`.
+Scene types: `clip` (with `start`, `end`, `keep_audio`), `image` (with `duration`, `zoom`) and `title` (with `text`, `background`, `color`). Any scene can have a `voiceover`, a `subtitle`, a `lower_third`, a `chapter` and a `transition` (`type` such as `fade`, `wipeleft`, `slideup` or `fadeblack`, and `duration`). Top level: `width`, `height`, `fps`, `fit`, `transition` (the default between scenes), `music`, `burn_subtitles`, `subtitle_language` (three letters, `eng` by default), `loudness`. Media paths are relative to the storyboard file. A full example is in `examples/storyboard.json`.
 
 ## Use it
 
@@ -80,7 +80,7 @@ Needs Python 3.12+ and FFmpeg 6.1 or newer (with libx264, libass and libfreetype
 ```bash
 pip install git+https://github.com/csjony/video-assembly-pipeline
 assemble examples/storyboard.json -o video.mp4
-assemble examples/storyboard.json --dry-run      # print the FFmpeg command instead
+assemble examples/storyboard.json --dry-run --workdir work   # print the FFmpeg command, and keep the files it reads
 assemble examples/storyboard.json -o short.mp4 --size 1080x1920 --fit blur   # a vertical cut
 assemble examples/storyboard.json -o video.mp4 --chapters chapters.txt --report report.json
 ```

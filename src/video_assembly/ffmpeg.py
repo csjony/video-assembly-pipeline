@@ -17,9 +17,10 @@ DEFAULT_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 
 
 def escape_filter_value(value: str) -> str:
-    """Escapes a value for use inside an FFmpeg filter graph option (paths, colours)."""
-    for ch in ("\\", ":", "'", ",", ";", "[", "]", "="):
-        value = value.replace(ch, "\\" + ch)
+    """Escapes a value for an option of a filter in a filter graph, as FFmpeg reads it: first the
+    filter's own options, where : ' and \\ mean something, then the graph, where more do."""
+    for level in ("\\:'", "\\'[],;"):
+        value = "".join("\\" + ch if ch in level else ch for ch in value)
     return value
 
 
@@ -115,9 +116,11 @@ def build(
     font: Path = DEFAULT_FONT,
     ffmpeg: str = "ffmpeg",
     mix: MixStats | None = None,
+    silent: bool = False,
 ) -> Command:
     """The render command. With `mix` (what running `listen` measured) the loudness is set in one
-    even step to the target; without it, loudnorm has to guess as it goes and lands less exactly."""
+    even step to the target; without it, loudnorm has to guess as it goes and lands less exactly.
+    A `silent` mix is left alone: turning silence up gives no number at all, and the encoder stops."""
     W, H, fps = board.width, board.height, board.fps
     video_length = total(slots)
     inputs: list[str] = []
@@ -162,22 +165,22 @@ def build(
         s, i, d = slot.scene, slot.index, slot.duration
         if isinstance(s, ClipScene):
             clip_length = (s.end - s.start) if s.end is not None else d
-            idx = add_input("-ss", f"{s.start:.3f}", "-t", f"{min(clip_length, d):.3f}", "-i", str(s.path))
+            idx = add_input("-ss", f"{s.start:.6f}", "-t", f"{min(clip_length, d):.6f}", "-i", str(s.path))
             steps, label = fitted(f"[{idx}:v]", f"c{i}")
             graph += steps
             # Hold the last frame if the voice-over runs longer than the clip.
             graph.append(
-                f"{label}fps={fps},format=yuv420p,tpad=stop_mode=clone:stop_duration={d:.3f},"
-                f"trim=duration={d:.3f},setpts=PTS-STARTPTS,{same}[s{i}]"
+                f"{label}fps={fps},format=yuv420p,tpad=stop_mode=clone:stop_duration={d:.6f},"
+                f"trim=duration={d:.6f},setpts=PTS-STARTPTS,{same}[s{i}]"
             )
             if s.keep_audio:
                 sound.append(
-                    f"[{idx}:a]atrim=duration={d:.3f},asetpts=PTS-STARTPTS,"
+                    f"[{idx}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,"
                     f"adelay={int(slot.start * 1000)}:all=1[ca{i}]"
                 )
                 voice_labels.append(f"[ca{i}]")
         elif isinstance(s, ImageScene):
-            idx = add_input("-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", str(s.path))
+            idx = add_input("-loop", "1", "-framerate", str(fps), "-t", f"{d:.6f}", "-i", str(s.path))
             steps, label = fitted(f"[{idx}:v]", f"i{i}")
             graph += steps
             frames = max(1, round(d * fps))
@@ -188,30 +191,34 @@ def build(
                 else ""
             )
             graph.append(
-                f"{label}{zoom.lstrip(',') + ',' if zoom else ''}format=yuv420p,trim=duration={d:.3f},"
+                f"{label}{zoom.lstrip(',') + ',' if zoom else ''}format=yuv420p,trim=duration={d:.6f},"
                 f"setpts=PTS-STARTPTS,{same}[s{i}]"
             )
         elif isinstance(s, TitleScene):
-            idx = add_input("-f", "lavfi", "-i", f"color=c={s.background}:s={W}x{H}:r={fps}:d={d:.3f}")
+            idx = add_input("-f", "lavfi", "-i", f"color=c={s.background}:s={W}x{H}:r={fps}:d={d:.6f}")
             # The text goes through a file, so quotes and colons in it need no escaping.
             text_file = workdir / f"title_{i}.txt"
             size, lines = title_layout(s.text, W, H)
             files[text_file] = "\n".join(lines)
             graph.append(
-                f"[{idx}:v]drawtext=fontfile='{escape_filter_value(str(font))}'"
-                f":textfile='{escape_filter_value(str(text_file))}':fontcolor={s.color}:fontsize={size}"
-                f":line_spacing={size // 4}:text_align=C:x=(w-text_w)/2:y=(h-text_h)/2,{same}[s{i}]"
+                f"[{idx}:v]drawtext=fontfile={escape_filter_value(str(font))}"
+                f":textfile={escape_filter_value(str(text_file))}:fontcolor={s.color}:fontsize={size}"
+                f":line_spacing={size // 4}:expansion=none:text_align=C:x=(w-text_w)/2:y=(h-text_h)/2"
+                f",{same}[s{i}]"
             )
 
         if s.lower_third:
             # A caption low on the left that fades in, on a dark box so it reads on any picture.
             text_file = workdir / f"lower_third_{i}.txt"
-            files[text_file] = s.lower_third
             size = max(18, min(W, H) // 24)
+            # Wrapped to stay inside the frame: 5% on the left, the box's own border, and a margin.
+            per_line = max(8, int((W * 0.9 - size) / (CHAR_WIDTH * size)))
+            files[text_file] = "\n".join(textwrap.wrap(" ".join(s.lower_third.split()), per_line))
             graph.append(
-                f"[s{i}]drawtext=fontfile='{escape_filter_value(str(font))}'"
-                f":textfile='{escape_filter_value(str(text_file))}':fontcolor=white:fontsize={size}"
-                f":box=1:boxcolor=black@0.6:boxborderw={size // 2}:x=w*0.05:y=h*0.68-text_h"
+                f"[s{i}]drawtext=fontfile={escape_filter_value(str(font))}"
+                f":textfile={escape_filter_value(str(text_file))}:expansion=none:fontcolor=white:fontsize={size}"
+                f":line_spacing={size // 5}:box=1:boxcolor=black@0.6:boxborderw={size // 2}"
+                f":x=w*0.05:y=h*0.68-text_h"
                 f":alpha='if(lt(t,0.4),t/0.4,1)'[v{i}]"
             )
         else:
@@ -232,8 +239,8 @@ def build(
         if slot.transition:
             t = slot.transition
             graph.append(
-                f"{joined}[v{slot.index}]xfade=transition={t.type}:duration={t.duration:.3f}"
-                f":offset={slot.start:.3f}[j{slot.index}]"
+                f"{joined}[v{slot.index}]xfade=transition={t.type}:duration={t.duration:.6f}"
+                f":offset={slot.start:.6f}[j{slot.index}]"
             )
         else:
             graph.append(f"{joined}[v{slot.index}]concat=n=2:v=1:a=0[j{slot.index}]")
@@ -248,8 +255,8 @@ def build(
         if board.burn_subtitles:
             family = font_family(font) if font != DEFAULT_FONT else None
             graph.append(
-                f"[vcat]subtitles=filename='{escape_filter_value(str(subs_file))}'"
-                + (f":fontsdir='{escape_filter_value(str(font.parent))}'" if family else "")
+                f"[vcat]subtitles=filename={escape_filter_value(str(subs_file))}"
+                + (f":fontsdir={escape_filter_value(str(font.parent))}" if family else "")
                 + f":force_style='{f'FontName={family},' if family else ''}Fontsize={subtitle_size(W, H)}"
                 f",Outline=1.2,Shadow=0'[vsub]"
             )
@@ -259,16 +266,16 @@ def build(
     if voice_labels:
         sound.append(
             f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:normalize=0:duration=longest,"
-            f"apad=whole_dur={video_length:.3f}[voice]"
+            f"apad=whole_dur={video_length:.6f}[voice]"
         )
     else:
-        idx = add_input("-f", "lavfi", "-t", f"{video_length:.3f}", "-i", "anullsrc=r=48000:cl=stereo")
+        idx = add_input("-f", "lavfi", "-t", f"{video_length:.6f}", "-i", "anullsrc=r=48000:cl=stereo")
         sound.append(f"[{idx}:a]anull[voice]")
 
     if board.music:
         idx = add_input("-stream_loop", "-1", "-i", str(board.music.path))
         sound.append(
-            f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={video_length:.3f},"
+            f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={video_length:.6f},"
             f"volume={board.music.volume}[music]"
         )
         if board.music.duck and voice_labels:
@@ -286,13 +293,15 @@ def build(
     listen = [
         ffmpeg, "-hide_banner", "-nostats", *inputs,
         "-filter_complex", ";".join([*sound, f"{mixed}{target}:print_format=json[heard]"]),
-        "-map", "[heard]", "-t", f"{video_length:.3f}", "-f", "null", "-",
+        "-map", "[heard]", "-t", f"{video_length:.6f}", "-f", "null", "-",
     ]  # fmt: skip
     if mix:
         target += (
             f":measured_I={mix.integrated}:measured_TP={mix.true_peak}:measured_LRA={mix.range}"
             f":measured_thresh={mix.threshold}:offset={mix.offset}:linear=true"
         )
+    if silent or not (voice_labels or board.music):
+        target = "anull"
     sound.append(f"{mixed}{target},aresample=48000[aout]")
 
     maps = ["-map", video_out, "-map", "[aout]"]
@@ -305,7 +314,7 @@ def build(
     if subs and not board.burn_subtitles:
         sub_idx = add_input("-i", str(subs_file))
         maps += ["-map", f"{sub_idx}:s"]
-        sub_args = ["-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
+        sub_args = ["-c:s", "mov_text", "-metadata:s:s:0", f"language={board.subtitle_language}"]
 
     argv = [
         ffmpeg, "-hide_banner", "-y", *inputs,
@@ -313,7 +322,21 @@ def build(
         *maps,
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
         "-c:a", "aac", "-b:a", "192k", *sub_args,
-        "-t", f"{video_length:.3f}", "-movflags", "+faststart",
+        "-t", f"{video_length:.6f}", "-movflags", "+faststart",
         str(output),
     ]  # fmt: skip
     return Command(argv=argv, total=video_length, files=files, listen=listen)
+
+
+# Linux takes at most 128 KB in one argument, which a few hundred scenes go past.
+LONGEST_ARGUMENT = 100_000
+
+
+def through_file(argv: list[str], path: Path, major_version: int) -> list[str]:
+    """The same command with a very long filter graph moved to a file. FFmpeg 7 changed how."""
+    at = argv.index("-filter_complex")
+    if len(argv[at + 1].encode()) <= LONGEST_ARGUMENT:
+        return argv
+    path.write_text(argv[at + 1], encoding="utf-8")
+    option = "-/filter_complex" if major_version >= 7 else "-filter_complex_script"
+    return [*argv[:at], option, str(path), *argv[at + 2 :]]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import textwrap
 from collections.abc import Callable
@@ -25,35 +26,58 @@ class Slot:
         return self.start + self.duration
 
 
+class PlanError(ValueError):
+    """A scene that can't be made from the files it names."""
+
+
 def plan(board: Storyboard, duration_of: Callable[[Path], float]) -> list[Slot]:
     """A scene lasts as long as its own length, or its voice-over if that's longer. A transition
     overlaps the end of one scene with the start of the next, so the video gets shorter by its
-    length; it's capped at a third of either scene, so no scene is mostly transition."""
+    length; it's capped at a third of either scene, so no scene is mostly transition.
+
+    Everything is counted in whole frames. A picture can only change on a frame, so a scene of 2.81 s
+    really shows for 2.833 s at 30 fps. Left uncounted, those extra moments add up, and after a
+    hundred scenes the picture runs seconds behind the voice."""
+
+    def frames(seconds: float) -> int:
+        return max(1, math.ceil(round(seconds * board.fps, 3)))
+
+    def seconds(count: int) -> float:
+        return round(count / board.fps, 6)
+
     slots: list[Slot] = []
-    t = 0.0
+    at = before = 0  # in frames: where the next scene starts, and how long the last one is
     for i, scene in enumerate(board.scenes):
         if isinstance(scene, ClipScene):
-            end = scene.end if scene.end is not None else duration_of(scene.path)
-            length = end - scene.start
+            available = duration_of(scene.path)
+            # Half a second of grace: files often end a little before their stated length.
+            if scene.start >= available or (scene.end or 0) > available + 0.5:
+                asked = (
+                    f"starts at {scene.start:g} s" if scene.start >= available else f"ends at {scene.end:g} s"
+                )
+                raise PlanError(f"Scene {i + 1} {asked}, but {scene.path.name} is {available:.1f} s long")
+            length = (scene.end if scene.end is not None else available) - scene.start
         elif isinstance(scene, ImageScene | TitleScene):
             length = scene.duration
         voice = duration_of(scene.voiceover) if scene.voiceover else None
         if voice is not None:
             length = max(length, voice + 0.3)  # a breath after the voice ends
+        shown = frames(length)
         transition = None
-        if i > 0:
-            wanted = scene.transition or board.transition
-            if wanted:
-                overlap = round(min(wanted.duration, slots[-1].duration / 3, length / 3), 3)
-                transition = wanted.model_copy(update={"duration": overlap})
-                t -= overlap
-        slots.append(Slot(i, scene, round(t, 3), round(length, 3), transition, voice))
-        t += length
+        wanted = scene.transition or board.transition
+        if i > 0 and wanted:
+            overlap = min(round(wanted.duration * board.fps), before // 3, shown // 3)
+            if overlap > 0:  # too short a scene for any: a straight cut
+                transition = wanted.model_copy(update={"duration": seconds(overlap)})
+                at -= overlap
+        slots.append(Slot(i, scene, seconds(at), seconds(shown), transition, voice))
+        at += shown
+        before = shown
     return slots
 
 
 def total(slots: list[Slot]) -> float:
-    return round(max(s.end for s in slots), 3) if slots else 0.0
+    return round(max(s.end for s in slots), 6) if slots else 0.0
 
 
 def chapters(slots: list[Slot]) -> list[tuple[float, str]]:
@@ -69,8 +93,19 @@ def youtube_chapters(slots: list[Slot]) -> str:
     lines = []
     for start, title in chapters(slots):
         m, s = divmod(int(start), 60)
-        lines.append(f"{m}:{s:02} {title}")
+        h, m = divmod(m, 60)
+        lines.append(f"{h}:{m:02}:{s:02} {title}" if h else f"{m}:{s:02} {title}")
     return "\n".join(lines)
+
+
+def youtube_problem(slots: list[Slot]) -> str | None:
+    """Why YouTube would ignore the chapter list, if it would."""
+    starts = [start for start, _ in chapters(slots)]
+    if len(starts) < 3:
+        return f"YouTube needs at least 3 chapters, not {len(starts)}"
+    if min(b - a for a, b in zip(starts, [*starts[1:], total(slots)], strict=True)) < 10:
+        return "YouTube needs every chapter to last at least 10 seconds"
+    return None
 
 
 def ffmetadata(slots: list[Slot]) -> str:
@@ -133,7 +168,7 @@ def cues(slots: list[Slot]) -> list[tuple[float, float, str]]:
             out.append((round(t, 3), round(end, 3), piece))
             t = end
     # A transition overlaps two scenes; one subtitle leaves as the next arrives.
-    following = [start for start, _, _ in out[1:]] + [float("inf")]
+    following = [*(start for start, _, _ in out[1:]), float("inf")][: len(out)]
     return [(start, min(end, nxt), text) for (start, end, text), nxt in zip(out, following, strict=True)]
 
 

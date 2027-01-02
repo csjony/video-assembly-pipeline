@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import json
+import os
 import re
 import shlex
 import shutil
@@ -12,10 +14,55 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
 from . import ffmpeg, measure, probe, timeline
-from .storyboard import Storyboard
+from .storyboard import ClipScene, ImageScene, Storyboard
+
+AUDIO, VIDEO = "audio", "video"
+
+
+def _stop(message: object, code: int = 2) -> typer.Exit:
+    typer.echo(str(message), err=True)
+    return typer.Exit(code)
+
+
+def _check_media(board: Storyboard) -> None:
+    """Each file exists and holds what its scene needs. FFmpeg would say so too, minutes later and
+    in words like "Stream specifier ':a' in filtergraph description matches no streams"."""
+    if missing := [str(p) for p in board.media_files() if not p.is_file()]:
+        raise _stop("Missing media files:\n  " + "\n  ".join(missing))
+
+    @functools.cache
+    def kinds(path: Path) -> set[object]:
+        return {s.get("codec_type") for s in probe.streams(path)}
+
+    wanted: list[tuple[str, Path, str]] = []
+    for i, s in enumerate(board.scenes, 1):
+        if isinstance(s, ClipScene | ImageScene):
+            wanted.append((f"Scene {i}'s {s.type}", s.path, VIDEO))
+        if isinstance(s, ClipScene) and s.keep_audio:
+            wanted.append((f"Scene {i} keeps its clip's sound, but it", s.path, AUDIO))
+        if s.voiceover:
+            wanted.append((f"Scene {i}'s voice-over", s.voiceover, AUDIO))
+    if board.music:
+        wanted.append(("The music", board.music.path, AUDIO))
+    for what, path, kind in wanted:
+        if kind not in kinds(path):
+            raise _stop(f"{what} has no {'sound' if kind == AUDIO else 'picture'} in it: {path}")
+
+
+def _ffmpeg_major() -> int:
+    out = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True, check=False).stdout  # noqa: S607
+    found = re.match(r"ffmpeg version n?(\d+)", out)
+    return int(found[1]) if found else 99  # a build from source, named after its commit, is a recent one
+
+
+def _run(argv: list[str], what: str) -> str:
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise _stop(f"FFmpeg couldn't {what}:\n{done.stderr[-4000:]}", code=1)
+    return done.stderr
+
 
 app = typer.Typer(help="Build a video from a JSON storyboard with FFmpeg.", add_completion=False)
 
@@ -38,15 +85,18 @@ def main(
     report: Annotated[
         Path | None, typer.Option(help="Also write a JSON report: the timeline and the measured loudness")
     ] = None,
+    workdir: Annotated[
+        Path | None,
+        typer.Option(help="Keep the files the command reads (titles, subtitles, chapters) in this folder"),
+    ] = None,
 ) -> None:
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             raise typer.BadParameter(f"{tool} isn't installed or isn't on PATH")
     try:
         board = Storyboard.load(storyboard)
-    except ValidationError as e:
-        typer.echo(f"The storyboard isn't valid:\n{e}", err=True)
-        raise typer.Exit(2) from e
+    except ValueError as e:  # JSON that doesn't parse, or a storyboard that doesn't validate
+        raise _stop(f"The storyboard isn't valid:\n{e}") from e
 
     if size:
         if not (m := re.fullmatch(r"(\d+)x(\d+)", size)):
@@ -56,37 +106,53 @@ def main(
         board.fit = fit  # type: ignore[assignment]
     try:
         board = Storyboard.model_validate(board.model_dump())
-    except ValidationError as e:
-        typer.echo(f"Those options don't make a valid storyboard:\n{e}", err=True)
-        raise typer.Exit(2) from e
+    except ValueError as e:
+        raise _stop(f"Those options don't make a valid storyboard:\n{e}") from e
 
-    missing = [str(p) for p in board.media_files() if not p.is_file()]
-    if missing:
-        typer.echo("Missing media files:\n  " + "\n  ".join(missing), err=True)
-        raise typer.Exit(2)
-    if any(s.type == "title" for s in board.scenes) and not font.is_file():
+    for folder in {p.resolve().parent for p in (output, chapters, report) if p}:
+        if not folder.is_dir():
+            raise _stop(f"There is no folder {folder}")
+    if output.resolve() in {p.resolve() for p in (storyboard, *board.media_files())}:
+        raise _stop(f"{output} is one of the storyboard's own files; the video would replace it")
+    if any(s.type == "title" or s.lower_third for s in board.scenes) and not font.is_file():
         raise typer.BadParameter(f"font not found: {font}")
 
-    slots = timeline.plan(board, probe.duration)
+    try:
+        _check_media(board)
+        slots = timeline.plan(board, probe.duration)
+    except (probe.ProbeError, timeline.PlanError) as e:
+        raise _stop(e) from e
+
     with tempfile.TemporaryDirectory(prefix="assemble-") as tmp:
-        cmd = ffmpeg.build(board, slots, output, Path(tmp), font=font)
+        work = workdir or Path(tmp)
+        work.mkdir(parents=True, exist_ok=True)
+        cmd = ffmpeg.build(board, slots, output, work, font=font)
         if dry_run:
             typer.echo(shlex.join(cmd.argv))
+            if workdir:
+                cmd.write_files()
+            elif cmd.files:
+                typer.echo("To run it yourself, add --workdir: the command reads files from there.", err=True)
             return
         cmd.write_files()
+        major = _ffmpeg_major()
         # Listen to the mix first, so its loudness can be set exactly in the render.
-        heard = subprocess.run(cmd.listen, capture_output=True, text=True, check=False)
-        if heard.returncode == 0:
-            stats = ffmpeg.parse_mix_stats(heard.stderr)
-            cmd = ffmpeg.build(board, slots, output, Path(tmp), font=font, mix=stats)
+        heard = _run(ffmpeg.through_file(cmd.listen, work / "listen.txt", major), "mix the sound")
+        # The render goes to a file of its own until it's whole, so a failed one can't replace a good video.
+        partial = output.with_name(f".{output.stem}.partial{output.suffix}")
+        mix = ffmpeg.parse_mix_stats(heard)
+        cmd = ffmpeg.build(board, slots, partial, work, font=font, mix=mix, silent=mix is None)
         typer.echo(f"Rendering {len(slots)} scenes, {cmd.total:.1f}s, to {output}")
-        result = subprocess.run(cmd.argv, capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            typer.echo(result.stderr[-4000:], err=True)
-            raise typer.Exit(1)
+        try:
+            _run(ffmpeg.through_file(cmd.argv, work / "graph.txt", major), "render the video")
+            os.replace(partial, output)
+        finally:
+            partial.unlink(missing_ok=True)
     typer.echo(f"Done: {output} ({probe.duration(output):.1f}s)")
     if chapters:
         chapters.write_text(timeline.youtube_chapters(slots) + "\n", encoding="utf-8")
+        if problem := timeline.youtube_problem(slots):
+            typer.echo(f"Note: {problem}, or it shows none.")
     if report:
         level = measure.loudness(output)
         typer.echo(

@@ -91,6 +91,8 @@ class Storyboard(BaseModel):
     scenes: list[Scene] = Field(min_length=1, max_length=500)
     music: Music | None = None
     burn_subtitles: bool = False
+    # Three letters (ISO 639-2), so players can name the subtitle track.
+    subtitle_language: str = Field(default="eng", pattern=r"^[a-z]{3}$")
     # Pictures of another shape: pad with bars, crop to fill, or fill with a blurred copy.
     fit: Literal["pad", "crop", "blur"] = "pad"
     # The transition between scenes that don't set their own.

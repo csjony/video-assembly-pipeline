@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from video_assembly.ffmpeg import escape_filter_value, parse_mix_stats
+from video_assembly.ffmpeg import escape_filter_value, parse_mix_stats, through_file
 from video_assembly.storyboard import Storyboard
-from video_assembly.timeline import cues, plan, srt
+from video_assembly.timeline import PlanError, cues, plan, srt
 
 
 def board(**kw):
@@ -52,7 +52,7 @@ def test_scenes_stretch_to_fit_their_voiceover():
             ]
         }
     )
-    lengths = {"vo.wav": 4.7, "full.mp4": 10.0}
+    lengths = {"vo.wav": 4.7, "full.mp4": 10.0, "c.mp4": 4.0}
     slots = plan(b, lambda p: lengths[p.name])
 
     assert [(s.start, s.duration) for s in slots] == [(0, 2), (2, 3), (5, 5.0), (10, 10)]
@@ -62,7 +62,60 @@ def test_scenes_stretch_to_fit_their_voiceover():
 
 
 def test_filter_values_are_escaped():
-    assert escape_filter_value("work/a:b's [x].srt") == "work/a\\:b\\'s \\[x\\].srt"
+    # As FFmpeg's own manual works it out: once for the filter's options, once for the graph.
+    assert escape_filter_value("a:b's [x].srt") == r"a\\:b\\\'s \[x\].srt"
+
+
+def test_scenes_last_whole_frames_so_the_voice_stays_with_the_picture():
+    scenes = [{"type": "title", "text": "T", "duration": 2.81}] * 100
+    slots = plan(board(scenes=scenes, fps=30), lambda _: 0)
+    assert slots[0].duration == pytest.approx(85 / 30, abs=1e-6)  # 84.3 frames are shown as 85
+    assert slots[99].start == pytest.approx(99 * 85 / 30, abs=1e-5)
+    one_frame = plan(
+        board(scenes=[*scenes[:1], {"type": "title", "text": "x", "duration": 0.05}], transition={}),
+        lambda _: 0,
+    )
+    assert one_frame[1].transition is None  # two frames leave no room for one
+
+
+def test_a_clip_shorter_than_asked_is_refused():
+    def clip(**kw):
+        return plan(
+            Storyboard.model_validate({"scenes": [{"type": "clip", "path": "c.mp4", **kw}]}), lambda _: 6.0
+        )
+
+    assert clip(start=1, end=6.2)[0].duration == pytest.approx(5.2)
+    with pytest.raises(PlanError, match="Scene 1 starts at 8 s, but c.mp4 is 6.0 s long"):
+        clip(start=8)
+    with pytest.raises(PlanError, match="ends at 9 s"):
+        clip(start=1, end=9)
+
+
+def test_chapters_past_an_hour_and_what_youtube_ignores():
+    from video_assembly.timeline import youtube_chapters, youtube_problem
+
+    def film(*lengths: float):
+        scenes = [
+            {"type": "image", "path": "i.png", "duration": d, "chapter": f"C{n}"}
+            for n, d in enumerate(lengths)
+        ]
+        return plan(board(scenes=scenes), lambda _: 0)
+
+    long = film(*[600] * 7)
+    assert youtube_chapters(long).splitlines()[-1] == "1:00:00 C6"
+    assert youtube_problem(long) is None
+    assert "not 2" in (youtube_problem(film(20, 20)) or "")
+    assert "10 seconds" in (youtube_problem(film(20, 5, 20)) or "")
+
+
+def test_very_long_filter_graphs_go_through_a_file(tmp_path: Path):
+    argv = ["ffmpeg", "-filter_complex", "x" * 200_000, "out.mp4"]
+    old = through_file(argv, tmp_path / "graph.txt", 6)
+    assert old == ["ffmpeg", "-filter_complex_script", str(tmp_path / "graph.txt"), "out.mp4"]
+    assert through_file(argv, tmp_path / "graph.txt", 7)[1] == "-/filter_complex"
+    assert (
+        through_file(["ffmpeg", "-filter_complex", "short", "o"], tmp_path / "g", 7)[1] == "-filter_complex"
+    )
 
 
 def test_transitions_overlap_scenes_and_chapters_follow():
